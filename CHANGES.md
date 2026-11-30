@@ -3,6 +3,7 @@
 The version is in the title bar. Each release moves it on by 0.1.
 
 ## 0.1
+Released Nov 30, 2026
 
 ### A drum and percussion synthesiser on one page
 19 generators in six groups (drums, FM, chip, modelled objects, modular / FX and a formant voice), with a big waveform and spectrum, sliders, 🎲 Roll and 🔒 locks. Twelve starting points (kick, snare, clap, toms, rim, cowbell, hats, ride, cymbal) set a generator and ranges that suit the sound.
@@ -24,3 +25,6 @@ Overdrive, a bit crusher (24 bits down to 1, and the full rate down to 300 Hz) a
 
 ### Recipes
 Save a sound's settings as a small text file and open it again to make the same sound, sample for sample.
+
+### Help
+The **?** button opens a guide to every part of the page, with pictures in the light and the dark theme, and this change history.

@@ -95,12 +95,32 @@
           <li>Add <b>Effects</b> if you like, then <b>Download WAV</b>. <b>Save recipe</b> keeps the settings, to make the sound again.</li>
         </ol>
         <p class="small">Everything happens in the browser: nothing is uploaded. The last sound is kept in the browser, so it is still there when you come back.</p>
+        <figure>
+          <img class="help-light" data-src="img/help/topbar-light.png" width="1440" height="57" alt="The top bar: the Rate and Bits menus, Open recipe, Save recipe, Download WAV, Help and the theme button">
+          <img class="help-dark" data-src="img/help/topbar-dark.png" width="1440" height="57" alt="The top bar: the Rate and Bits menus, Open recipe, Save recipe, Download WAV, Help and the theme button">
+        </figure>
+        <dl>
+          <dt>Top bar</dt><dd>The sample rate and bit depth of the file (see The sound), the recipe and WAV buttons (see Files), <b>?</b> for this help and ☀ / ☾ to switch between the light and dark theme (remembered; the first visit follows your system setting).</dd>
+          <dt>Start from, generators</dt><dd>The list on the left. A starting point picks a generator, settings and 🎲 Roll ranges that suit that kind of sound; the hats, the cymbals and the voice also begin with a little Envelope attack. Click any generator to use it instead: each part of a kit can come from any of them.</dd>
+          <dt>Keys</dt><dd><kbd>Space</kbd> plays, <kbd>R</kbd> rolls (not while typing in the Name box).</dd>
+        </dl>
       </section>
       <section id="h-sound">
         <h3>The sound</h3>
+        <figure>
+          <img class="help-light" data-src="img/help/sound-light.png" width="1142" height="479" alt="The sound panel: the generator name and what it does, the waveform with a time scale, the spectrum, the length, rate, bit depth, size and seed, then Play, Roll, Reset, Play on change and the Name box">
+          <img class="help-dark" data-src="img/help/sound-dark.png" width="1142" height="479" alt="The sound panel: the generator name and what it does, the waveform with a time scale, the spectrum, the length, rate, bit depth, size and seed, then Play, Roll, Reset, Play on change and the Name box">
+        </figure>
         <dl>
           <dt>Rate, Bits</dt><dd>The sample rate (44.1, 48 or 96 kHz) and the WAV file's bit depth (16-bit, 24-bit or 32-bit float). 16 and 24 bits are dithered (a faint noise of one step), so quiet tails fade smoothly. The sound is made again at a new rate; its noise is then a little different, as it is made sample by sample.</dd>
           <dt>Waveform, spectrum</dt><dd>The whole sound, and its level by frequency (20 Hz to the top of the band, on a scale of octaves). What you see and hear is exactly what the file holds.</dd>
+          <dt>Play, Play on change, Name</dt><dd>Play (or Space) plays the sound as the file will hold it. With Play on change on, it plays each time you let go of a slider. The Name is the file name for Download WAV and Save recipe; it starts as the starting point and the generator.</dd>
+        </dl>
+        <figure>
+          <img class="help-light" data-src="img/help/settings-light.png" width="1142" height="239" alt="The Settings panel for the Metal hat: two columns of sliders, each with its value and a lock, Tone locked">
+          <img class="help-dark" data-src="img/help/settings-dark.png" width="1142" height="239" alt="The Settings panel for the Metal hat: two columns of sliders, each with its value and a lock, Tone locked">
+        </figure>
+        <dl>
           <dt>Sliders</dt><dd>Pitches and times move in steps that sound even (a ratio per step), named choices and whole numbers one at a time, the rest in equal steps. A pitch also shows its nearest note (A4 = 440 Hz).</dd>
           <dt>🔒, 🎲 Roll, Reset</dt><dd>Roll picks new settings (and new noise) for everything not locked, in ranges that suit the starting point, and a new Envelope: mostly a short attack, now and then a hold, in proportion to the decay. Reset goes back to the starting settings and Envelope. Locks stay.</dd>
           <dt>Length</dt><dd>Up to 10 seconds; a longer sound is faded out at 10 s. Every sound is brought to -1 dB at its peak.</dd>
@@ -113,7 +133,17 @@
       </section>
       <section id="h-fx">
         <h3>Effects</h3>
-        <p class="small">After any generator, in this order. They start off, except a little Envelope attack on the hats, the cymbals and the voice; 🎲 Roll leaves them alone, except the Envelope (lock its settings to keep them). The <b>Effects</b> switch at the top of the panel turns them all off and keeps them (dimmed), then on again as they were, to compare with and without. Moving an effect while they are off starts again from there. With every effect at its start, there is nothing to switch. The <b>Envelope</b> works with the generator itself: Hold keeps its ringing and noise at full level (its clicks and strikes are still short), and Attack fades the start in. An attack longer than the sound's decay swallows the hit: keep it shorter for a hit with a soft front, or raise the decay or the hold for a swell.</p>
+        <p class="small">After any generator, in this order: Envelope, Overdrive, Bit crusher, Small room.</p>
+        <figure>
+          <img class="help-light" data-src="img/help/effects-light.png" width="1142" height="176" alt="The Effects panel: Envelope (Attack, Curve, Hold, each with a lock), Overdrive, Bit crusher and Small room, with the Effects switch on">
+          <img class="help-dark" data-src="img/help/effects-dark.png" width="1142" height="176" alt="The Effects panel: Envelope (Attack, Curve, Hold, each with a lock), Overdrive, Bit crusher and Small room, with the Effects switch on">
+        </figure>
+        <dl>
+          <dt>Effects switch</dt><dd>At the top of the panel. Off takes all the effects out and keeps them (dimmed); on puts them back as they were, to compare with and without. Moving an effect while they are off starts again from there. With every effect at its start, there is nothing to switch.</dd>
+          <dt>Envelope</dt><dd>Works with the generator itself. Hold keeps its ringing and noise at full level before they decay (its clicks and strikes stay short), and Attack fades the start in, with a Curve from a fast start to a slow swell. An attack longer than the sound's decay swallows the hit: keep it shorter for a hit with a soft front, or raise the decay or the hold for a swell.</dd>
+          <dt>Starting values, 🎲 Roll</dt><dd>The effects start off, except a little Envelope attack on the hats, the cymbals and the voice. Roll leaves them alone, except the Envelope: lock its settings to keep them.</dd>
+          <dt>Overdrive</dt><dd>It brings the sound to full level before it saturates, so a lot of drive flattens a soft attack again.</dd>
+        </dl>
         <div id="helpFx"></div>
       </section>
       <section id="h-files">

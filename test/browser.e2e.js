@@ -130,6 +130,9 @@ async function main() {
     check(await evaluate(`document.documentElement.dataset.theme`) !== t0 && await evaluate(`localStorage.getItem('uno-theme')`) !== t0, 'the theme switches and is kept');
     await evaluate(`document.getElementById('btnHelp').click()`); await sleep(600);
     const help = await evaluate(`({ open: document.getElementById('helpDialog').open, gens: document.querySelectorAll('#helpEngines dt').length, fx: document.querySelectorAll('#helpFx dt').length, rel: document.querySelectorAll('#changesBody h4.release').length, links: [...document.querySelectorAll('.help-toc a')].every(a => document.getElementById(a.dataset.target)) })`);
+    await sleep(800);
+    const pics = await evaluate(`(() => { const shown = [...document.querySelectorAll('#helpDialog img[data-src]')].filter(i => i.offsetParent !== null); return { shown: shown.length, loaded: shown.filter(i => i.complete && i.naturalWidth > 0).length, other: [...document.querySelectorAll('#helpDialog img[data-src]')].filter(i => i.offsetParent === null && i.getAttribute('src')).length }; })()`);
+    check(pics.shown === 4 && pics.loaded === 4 && pics.other === 0, 'Help: the 4 pictures of the theme shown load, the others not: ' + JSON.stringify(pics));
     check(help.open && help.gens === 19 && help.fx === 4 && help.rel >= 1 && help.links, 'Help: the 19 generators, 4 effect groups, the change history, every contents link has its section ' + JSON.stringify(help));
     await evaluate(`document.getElementById('helpClose').click()`);
     await evaluate(`document.getElementById('btnTheme').click()`);

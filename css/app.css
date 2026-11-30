@@ -112,6 +112,10 @@ dialog.help[open] { display: flex; }
 .help-body dt { font-weight: 600; } .help-body dd { margin: 0; }
 .help-body h4 { margin: 14px 0 4px; font-size: 14px; }
 .help-body ul, .help-body ol { padding-left: 22px; } .help-body li { margin: 4px 0; }
+.help-body figure { margin: 10px 0; }
+.help-body figure img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+.help-body img.help-light { display: none; } .help-body img.help-dark { display: block; }
+:root[data-theme="light"] .help-body img.help-light { display: block; } :root[data-theme="light"] .help-body img.help-dark { display: none; }
 .help-body .changes h4.release { margin: 18px 0 2px; font-size: 15px; }
 .help-body .changes h4.release .muted { font-weight: 400; margin-left: 6px; }
 .help-body .changes h5 { margin: 10px 0 2px; font-size: 13px; }

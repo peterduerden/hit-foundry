@@ -57,8 +57,8 @@ external files and sends nothing anywhere.
 node tools/make-deploy-zip.js     # writes deploy/hit-foundry-upload.zip
 ```
 
-The zip holds only what the site needs (`index.html`, `favicon.ico`, `CHANGES.md`, `css/`, `js/` and a `.htaccess`). Upload it
-to a folder on the host and extract it there. The `.htaccess` makes browsers check for new versions of the files after each
+The zip holds only what the site needs (`index.html`, `favicon.ico`, `CHANGES.md`, `css/`, `js/`, `img/help/` and a `.htaccess`). Upload it
+to a folder on the host and extract it there. If the page's look changes, run `node tools/make-help-screenshots.js` before packing. The `.htaccess` makes browsers check for new versions of the files after each
 update. Each zip packed moves the version in the title on by 0.1 (`--same` packs again without moving it, `--version 1.0` sets
 it); see [CHANGES.md](CHANGES.md).
 
@@ -83,6 +83,8 @@ On Windows, `node --test test/` does not find the tests: give the files, as abov
 | `CHANGES.md` | What changed in each version |
 | `tools/make-deploy-zip.js`, `tools/zip.js`, `deploy/.htaccess` | Builds the upload zip for a web host |
 | `tools/make-favicon.js` | Regenerates `favicon.ico` |
+| `tools/make-help-screenshots.js` | Regenerates the Help pictures in `img/help/` (light and dark) from a made-up demo sound |
+| `img/help/` | The Help pictures |
 | `serve.js` | Local web server (127.0.0.1 only) |
 | `test/` | Tests |
 

@@ -305,7 +305,9 @@
     for (const grp of S.FX_GROUPS) { dl.appendChild(el('dt', '', grp.name)); dl.appendChild(el('dd', '', S.FX.filter(p => p.fx === grp.id).map(p => p.name + ': ' + p.about + '.').join(' '))); }
     f.appendChild(dl);
   }
-  $('btnHelp').onclick = () => { helpLists(); helpDlg.showModal(); $('helpBody').scrollTop = 0; window.UnoChanges.load($('changesBody')); };
+  // the screenshots load when the Help opens, only those of the theme shown
+  const helpImages = () => helpDlg.querySelectorAll('img[data-src]').forEach(img => { if (img.offsetParent !== null && !img.getAttribute('src')) img.src = img.dataset.src; });
+  $('btnHelp').onclick = () => { helpLists(); helpDlg.showModal(); helpImages(); $('helpBody').scrollTop = 0; window.UnoChanges.load($('changesBody')); };
   $('helpClose').onclick = () => helpDlg.close();
   helpDlg.addEventListener('click', e => { if (e.target === helpDlg) helpDlg.close(); });
   helpDlg.querySelectorAll('.help-toc a').forEach(a => { a.onclick = e => { e.preventDefault(); $(a.dataset.target).scrollIntoView({ block: 'start' }); }; });
