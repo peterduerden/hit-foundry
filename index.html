@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hit Foundry 0.1</title>
+  <script>
+    // Apply the saved theme (or the system preference) before the page is painted, to avoid a flash of the wrong one.
+    // The same key as the UNO Drum apps, so one choice holds for all the tools on the site.
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('uno-theme'); } catch (e) { /* storage blocked */ }
+      if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <!-- the logo is the title's first word, so a screen reader hears "HIT Foundry 0.1" once; the version is set by tools/make-deploy-zip.js -->
+      <h1><span class="logo"><span>HIT</span></span> <span class="title">Foundry <span class="version">0.1</span></span></h1>
+    </div>
+    <div class="actions">
+      <label title="The sample rate of the sound and the WAV file">Rate <select id="optRate"><option value="44100">44.1 kHz</option><option value="48000" selected>48 kHz</option><option value="96000">96 kHz</option></select></label>
+      <label title="The bit depth of the WAV file (16 and 24 bits are dithered)">Bits <select id="optBits"><option value="16">16-bit</option><option value="24" selected>24-bit</option><option value="32">32-bit float</option></select></label>
+      <button id="btnOpen" title="Open a recipe: a sound's settings, saved with Save recipe">Open recipe…</button>
+      <button id="btnSave" title="Save the sound's settings as a small text file (a recipe), to make it again or to share it">Save recipe</button>
+      <button id="btnWav" class="primary" title="Download the sound as a WAV file, at the rate and bit depth chosen">Download WAV</button>
+      <button id="btnHelp" class="icon" type="button" title="Help: what each part of this page does" aria-label="Help">?</button>
+      <button id="btnTheme" class="icon" type="button" title="Switch between light and dark" aria-label="Switch between light and dark theme"></button>
+      <input id="fileOpen" type="file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <main class="app">
+    <aside class="panel engines" aria-label="Generators">
+      <label class="start" title="A starting point: picks the generator, settings and 🎲 ranges that suit this kind of sound">Start from <select id="start"></select></label>
+      <nav id="engineList"></nav>
+    </aside>
+
+    <div class="stage">
+      <section class="panel view" aria-label="The sound">
+        <div class="view-head">
+          <h2 id="engName">Generator</h2>
+          <p id="engAbout" class="muted small"></p>
+        </div>
+        <canvas id="wave" class="wave" aria-label="The waveform"></canvas>
+        <canvas id="spectrum" class="spectrum" aria-label="The spectrum (level by frequency, 20 Hz to the top of the band)"></canvas>
+        <div id="info" class="small muted" aria-live="polite"></div>
+        <div class="transport">
+          <button id="btnPlay" title="Play the sound as the file will hold it (Space)">▶ Play <kbd>Space</kbd></button>
+          <button id="btnRoll" title="New random settings, and new noise, for every setting not locked with 🔒 (R)">🎲 Roll <kbd>R</kbd></button>
+          <button id="btnReset" title="Back to the generator's starting settings (locks are kept)">Reset</button>
+          <label class="small" title="Play the sound each time a setting is changed"><input id="optAuto" type="checkbox" checked> Play on change</label>
+          <span class="spacer"></span>
+          <label class="small" title="The file name for Download WAV and Save recipe">Name <input id="soundName" type="text" maxlength="80"></label>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="paramsTitle">
+        <div class="panel-head"><h3 id="paramsTitle">Settings</h3><span class="muted small">🔒 keeps a setting when you 🎲 Roll</span></div>
+        <div id="params" class="syn-params"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="fxTitle">
+        <div class="panel-head"><h3 id="fxTitle">Effects</h3><div class="fx-switch"><button id="fxSwitch" class="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="fxTitle" data-state="off"><span class="knob"></span></button><label id="fxState" for="fxSwitch" class="state">Off</label></div></div>
+        <div id="fx"></div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="helpDialog" class="help" aria-labelledby="helpTitle">
+    <div class="help-bar">
+      <h2 id="helpTitle">Help</h2>
+      <nav class="help-toc" aria-label="Help sections">
+        <a href="#" data-target="h-start">Quick start</a>
+        <a href="#" data-target="h-sound">The sound</a>
+        <a href="#" data-target="h-gens">Generators</a>
+        <a href="#" data-target="h-fx">Effects</a>
+        <a href="#" data-target="h-files">Files</a>
+        <a href="#" data-target="h-changes">Change history</a>
+      </nav>
+      <button id="helpClose" type="button" class="icon" title="Close help (Esc)" aria-label="Close help">✕</button>
+    </div>
+    <div class="help-body" id="helpBody">
+      <section id="h-start">
+        <h3>Quick start</h3>
+        <ol>
+          <li>Choose a <b>Start from</b> (Kick, Snare, Hat …) or click a generator on the left.</li>
+          <li>Press <b>▶ Play</b> (or Space). Move the sliders: with <b>Play on change</b> on, the sound plays when you let go.</li>
+          <li>Press <b>🎲 Roll</b> (or R) for new random settings. Lock (🔒) the settings you like and roll again.</li>
+          <li>Add <b>Effects</b> if you like, then <b>Download WAV</b>. <b>Save recipe</b> keeps the settings, to make the sound again.</li>
+        </ol>
+        <p class="small">Everything happens in the browser: nothing is uploaded. The last sound is kept in the browser, so it is still there when you come back.</p>
+      </section>
+      <section id="h-sound">
+        <h3>The sound</h3>
+        <dl>
+          <dt>Rate, Bits</dt><dd>The sample rate (44.1, 48 or 96 kHz) and the WAV file's bit depth (16-bit, 24-bit or 32-bit float). 16 and 24 bits are dithered (a faint noise of one step), so quiet tails fade smoothly. The sound is made again at a new rate; its noise is then a little different, as it is made sample by sample.</dd>
+          <dt>Waveform, spectrum</dt><dd>The whole sound, and its level by frequency (20 Hz to the top of the band, on a scale of octaves). What you see and hear is exactly what the file holds.</dd>
+          <dt>Sliders</dt><dd>Pitches and times move in steps that sound even (a ratio per step), named choices and whole numbers one at a time, the rest in equal steps. A pitch also shows its nearest note (A4 = 440 Hz).</dd>
+          <dt>🔒, 🎲 Roll, Reset</dt><dd>Roll picks new settings (and new noise) for everything not locked, in ranges that suit the starting point, and a new Envelope: mostly a short attack, now and then a hold, in proportion to the decay. Reset goes back to the starting settings and Envelope. Locks stay.</dd>
+          <dt>Length</dt><dd>Up to 10 seconds; a longer sound is faded out at 10 s. Every sound is brought to -1 dB at its peak.</dd>
+        </dl>
+      </section>
+      <section id="h-gens">
+        <h3>Generators</h3>
+        <p class="small">Each one is a long-published way of making sounds. Any of them can be used for any part of a kit.</p>
+        <div id="helpEngines"></div>
+      </section>
+      <section id="h-fx">
+        <h3>Effects</h3>
+        <p class="small">After any generator, in this order. They start off, except a little Envelope attack on the hats, the cymbals and the voice; 🎲 Roll leaves them alone, except the Envelope (lock its settings to keep them). The <b>Effects</b> switch at the top of the panel turns them all off and keeps them (dimmed), then on again as they were, to compare with and without. Moving an effect while they are off starts again from there. With every effect at its start, there is nothing to switch. The <b>Envelope</b> works with the generator itself: Hold keeps its ringing and noise at full level (its clicks and strikes are still short), and Attack fades the start in. An attack longer than the sound's decay swallows the hit: keep it shorter for a hit with a soft front, or raise the decay or the hold for a swell.</p>
+        <div id="helpFx"></div>
+      </section>
+      <section id="h-files">
+        <h3>Files</h3>
+        <dl>
+          <dt>Download WAV</dt><dd>A mono WAV file at the rate and bit depth chosen, named after the Name box.</dd>
+          <dt>Save recipe, Open recipe…</dt><dd>A recipe is a small text file (JSON) with the generator, its settings, the effects and the seed of the noise: everything that makes the sound. Opened again, it makes the same sound, sample for sample, at the same rate. Share recipes instead of WAV files: they are tiny.</dd>
+        </dl>
+      </section>
+      <section id="h-changes">
+        <h3>Change history</h3>
+        <p class="small">What changed in each version (the version is in the title bar), newest first.</p>
+        <div id="changesBody" class="changes"><p class="muted small">Loading…</p></div>
+      </section>
+    </div>
+  </dialog>
+
+  <script src="js/synth.js"></script>
+  <script src="js/wav.js"></script>
+  <script src="js/changes.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

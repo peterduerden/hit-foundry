@@ -1,0 +1,218 @@
+// Tests for js/synth.js (the sound engine) at every rate. Run: node --test test/
+const test = require('node:test');
+const assert = require('node:assert');
+const H = require('../js/synth.js');
+
+// the share of a sound's energy in a band (Hz), from a plain DFT over its first 4096 samples
+function bandShare(x, rate, lo, hi) {
+  const n = Math.min(4096, x.length);
+  let inBand = 0, all = 0;
+  for (let k = 1; k < n / 2; k++) {
+    let re = 0, im = 0; const w = 2 * Math.PI * k / n;
+    for (let i = 0; i < n; i++) { re += x[i] * Math.cos(w * i); im -= x[i] * Math.sin(w * i); }
+    const e = re * re + im * im, f = k * rate / n;
+    all += e; if (f >= lo && f < hi) inBand += e;
+  }
+  return inBand / all;
+}
+
+test('the rates and bit depths offered; an unknown rate is refused; one engine per rate, kept', () => {
+  assert.deepStrictEqual(H.RATES, [44100, 48000, 96000]);
+  assert.deepStrictEqual(H.BITS, [16, 24, 32]);
+  assert.throws(() => H.create(32000));
+  assert.strictEqual(H.create(48000), H.create(48000));
+  for (const r of H.RATES) { const S = H.create(r); assert.strictEqual(S.RATE, r); assert.strictEqual(S.FS, r * S.OS); assert.ok(S.FS >= 128000); assert.strictEqual(S.MAX_FRAMES, 10 * r); }
+});
+
+test('every starting point has a sound, every engine is offered on each, and no brand or product names', () => {
+  const S = H.create(48000);
+  assert.strictEqual(S.STARTS.length, 12);
+  for (const { id } of S.STARTS) {
+    const d = S.defaultsFor(id), list = S.enginesFor(id).map(e => e.id);
+    assert.ok(S.engineById(d.engine), id);
+    assert.strictEqual(list[0], d.engine, id);
+    assert.deepStrictEqual([...list].sort(), S.ENGINES.map(e => e.id).sort(), id);
+    for (const p of S.engineById(d.engine).params) assert.ok(d.params[p.id] >= p.min && d.params[p.id] <= p.max, id + ' ' + p.id);
+  }
+  for (const e of S.ENGINES) {
+    assert.ok(!/\d{3}|\b(TR|CR|DR|LinnDrum|Roland|Korg|Yamaha|Simmons|Syndrum|UNO)\b/i.test(e.name + ' ' + e.about), 'no product names: ' + e.name);
+    for (const p of e.params) { assert.ok(p.min < p.max && p.def >= p.min && p.def <= p.max, e.id + ' ' + p.id); if (p.roll) assert.ok(p.roll[0] >= p.min && p.roll[1] <= p.max && p.roll[0] < p.roll[1], e.id + ' ' + p.id + ' roll'); }
+  }
+});
+
+test('every engine at every rate (and on every starting point at 48 kHz): finite, peak -1 dB, not silent, the same every time', () => {
+  for (const rate of H.RATES) {
+    const S = H.create(rate);
+    const starts = rate === 48000 ? S.STARTS.map(s => s.id) : ['kick1'];
+    for (const id of starts) for (const e of S.enginesFor(id)) {
+      const d = S.defaultsFor(id, e.id), a = S.render(d.engine, d.params, 42), b = S.render(d.engine, d.params, 42);
+      const at = rate + ' ' + id + ' ' + e.id;
+      assert.ok(a.length >= 32 && a.length <= S.MAX_FRAMES, at + ' length ' + a.length);
+      let peak = 0, sq = 0; for (const v of a) { assert.ok(Number.isFinite(v), at); peak = Math.max(peak, Math.abs(v)); sq += v * v; }
+      assert.ok(Math.abs(peak - 0.891) < 0.001, at + ' peak ' + peak);
+      assert.ok(Math.sqrt(sq / a.length) > 0.005, at + ' not silent');
+      assert.deepStrictEqual(a, b, at + ' same seed, same sound');
+    }
+  }
+});
+
+test('the same sound at each rate: about the same length, kicks low, hats and cymbals high', () => {
+  for (const rate of H.RATES) {
+    const S = H.create(rate), r = id => { const d = S.defaultsFor(id); return S.render(d.engine, d.params, 7); };
+    assert.ok(bandShare(r('kick1'), rate, 20, 200) > 0.7, rate + ' kick mostly below 200 Hz');
+    assert.ok(bandShare(r('chh'), rate, 4000, rate / 2) > 0.7, rate + ' closed hat mostly above 4 kHz');
+    assert.ok(bandShare(r('cymbal'), rate, 3000, rate / 2) > 0.6, rate + ' cymbal mostly above 3 kHz');
+    assert.ok(bandShare(r('tom2'), rate, 60, 400) > 0.6, rate + ' low tom mostly 60-400 Hz');
+    assert.ok(r('ohh').length > 4 * r('chh').length, rate + ' open hat rings longer');
+  }
+  const secs = H.RATES.map(rate => { const S = H.create(rate), d = S.defaultsFor('snare'); return S.render(d.engine, d.params, 1).length / rate; });
+  assert.ok(Math.max(...secs) - Math.min(...secs) < 0.01, 'the same length at every rate: ' + secs);
+});
+
+test('the decimation filter at each rate: flat to 18 kHz, at least 100 dB down from half the rate', () => {
+  for (const rate of H.RATES) {
+    const S = H.create(rate);
+    const tone = f => { const x = new Float64Array(S.FS / 10); for (let i = 0; i < x.length; i++) x[i] = Math.sin(2 * Math.PI * f * i / S.FS); return x; };
+    const rms = y => { let s = 0, n = 0; for (let i = 500; i < y.length - 500; i++) { s += y[i] * y[i]; n++; } return Math.sqrt(s / n) * Math.SQRT2; };
+    const pass = rate === 96000 ? [1000, 5000, 10000, 20000, 40000] : [1000, 5000, 10000, 18000];
+    for (const f of pass) { const g = rms(S.decimate(tone(f))); assert.ok(Math.abs(g - 1) < 0.01, rate + ': ' + f + ' Hz passes (' + g + ')'); }
+    for (const f of [rate / 2 + 50, rate * 0.7, S.FS / 2 - 1000]) { const g = rms(S.decimate(tone(f))); assert.ok(g < 1e-5, rate + ': ' + f + ' Hz removed (' + (20 * Math.log10(g)).toFixed(1) + ' dB)'); }
+  }
+});
+
+test('roll: locked settings stay, the others move inside their ranges, the same seed rolls the same', () => {
+  const S = H.create(44100);
+  for (const e of S.ENGINES) {
+    const d = S.defaultsFor('kick1', e.id).params, locks = new Set([e.params[0].id]);
+    const a = S.roll(e.id, d, locks, 99), b = S.roll(e.id, d, locks, 99);
+    assert.deepStrictEqual(a, b, e.id);
+    assert.strictEqual(a[e.params[0].id], d[e.params[0].id], e.id + ' locked');
+    for (const p of e.params) { assert.ok(a[p.id] >= p.min && a[p.id] <= p.max, e.id + ' ' + p.id); if (p.step === 1) assert.strictEqual(a[p.id] % 1, 0); }
+  }
+});
+
+test('wider than the UNO Drum: decays to 8 s, bright tones to 18 kHz, 10 s at most (faded, ending on zero)', () => {
+  const S = H.create(48000);
+  assert.strictEqual(S.engineById('cymbal').params.find(p => p.id === 'decay').max, 8000);
+  assert.strictEqual(S.engineById('hat').params.find(p => p.id === 'tone').max, 18000);
+  const long = S.render('cymbal', { decay: 8000 }, 1, { room: 1, roomTime: 800 });
+  assert.ok(long.length > 5 * S.RATE && long.length <= S.MAX_FRAMES, 'long: ' + long.length / S.RATE + ' s');
+  assert.ok(Math.abs(long[long.length - 1]) < 1e-3, 'and ends on zero');
+  const a = S.render('kick', { pitch: 9999, decay: -5, nonsense: 3 }, 1), b = S.render('kick', { pitch: S.engineById('kick').params.find(p => p.id === 'pitch').max, decay: S.engineById('kick').params.find(p => p.id === 'decay').min }, 1);
+  assert.deepStrictEqual(a, b, 'out of range comes back into range');
+  assert.throws(() => S.render('nope', {}, 1));
+});
+
+test('effects at each rate: off by default, the crusher from 24 bits and the full rate, the room lengthens the sound', () => {
+  for (const rate of H.RATES) {
+    const S = H.create(rate), plain = S.render('tom', {}, 4);
+    const bits = S.FX.find(p => p.id === 'bits'), rt = S.FX.find(p => p.id === 'rate');
+    assert.deepStrictEqual([bits.min, bits.max, bits.def, rt.min, rt.max, rt.def], [1, 24, 24, 300, rate, rate]);
+    assert.deepStrictEqual(S.render('tom', {}, 4, S.fxDefaults()), plain, rate + ' all effects off change nothing');
+    assert.ok(!S.fxOn(S.fxDefaults()) && S.fxOn({ bits: 23 }) && S.fxOn({ rate: rate - 1 }) && S.fxOn({ room: 0.1 }) && S.fxOn({ drive: 0.2 }));
+    const one = S.render('tom', {}, 4, { bits: 1 });
+    assert.ok(new Set(Array.from(one, v => v.toFixed(5))).size <= 3, rate + ' 1 bit: at most 3 levels');
+    const held = S.render('tom', {}, 4, { rate: 1000 });
+    let runs = 0; for (let i = 1; i < held.length; i++) if (held[i] !== held[i - 1]) runs++;
+    assert.ok(Math.abs(held.length / (runs + 1) - rate / 1000) < 1, rate + ' 1 kHz: each sample held ' + rate / 1000 + ' times (' + (held.length / (runs + 1)).toFixed(2) + ')');
+    const wet = S.render('tom', {}, 4, { room: 0.5, roomTime: 300 });
+    assert.ok(Math.abs(wet.length - plain.length - 0.3 * rate) < 2, rate + ' the room adds its decay: ' + (wet.length - plain.length));
+  }
+});
+
+test('formant voice at 48 kHz: the vowels have their formants', () => {
+  const S = H.create(48000);
+  const level = (x, hz) => { const a = x.subarray(4800, 4800 + 24000), w = 2 * Math.PI * hz / S.RATE; let re = 0, im = 0; for (let i = 0; i < a.length; i++) { re += a[i] * Math.cos(w * i); im -= a[i] * Math.sin(w * i); } return Math.hypot(re, im); };
+  const vowel = v => S.render('voice', { vowel: v, toVowel: v, pitch: 100, drop: 0, vibrato: 0, human: 0, breath: 0, decay: 2000 }, 1);
+  const eee = vowel(4), ooo = vowel(0), ahh = vowel(2);
+  assert.ok(level(eee, 2300) > 10 * level(ooo, 2300), 'Eee has a high second formant');
+  assert.ok(level(ahh, 700) > 3 * level(eee, 700), 'Ahh has a high first formant');
+});
+
+test('Cut and Top (hat, cymbal): off at the top of their sliders (the same sound), Cut chokes the sound, Top softens it, Roll leaves them alone', () => {
+  const S = H.create(48000);
+  for (const id of ['hat', 'cymbal']) {
+    const e = S.engineById(id), cut = e.params.find(p => p.id === 'cut'), top = e.params.find(p => p.id === 'top');
+    assert.ok(cut && cut.def === cut.max && top && top.def === top.max, id + ': both off by default');
+    const plain = S.render(id, { decay: 600 }, 3);
+    assert.deepStrictEqual(S.render(id, { decay: 600, cut: 8000, top: 20000 }, 3), plain, id + ': off changes nothing');
+    const cutAt = S.render(id, { decay: 600, cut: 200 }, 3);
+    assert.ok(Math.abs(cutAt.length / S.RATE - 0.248) < 0.005, id + ': cut at 200 ms, gone 48 ms later: ' + cutAt.length / S.RATE);
+    let before = 0, after = 0; for (let i = 0; i < 480; i++) { before = Math.max(before, Math.abs(cutAt[Math.round(0.19 * S.RATE) + i])); after = Math.max(after, Math.abs(cutAt[cutAt.length - 480 + i])); }
+    assert.ok(after < before / 500, id + ': choked: ' + before + ' -> ' + after);
+    const r = S.roll(id, Object.assign({}, S.defaultsFor('ohh', id).params, { cut: 300, top: 9000 }), null, 8);
+    assert.ok(r.cut === 300 && r.top === 9000, id + ': Roll keeps Cut and Top');
+  }
+  const soft = S.render('hat', { decay: 300, top: 5000 }, 3), bright = S.render('hat', { decay: 300 }, 3);
+  assert.ok(bandShare(soft, 48000, 10000, 24000) < bandShare(bright, 48000, 10000, 24000) / 3, 'Top at 5 kHz takes most of the top away');
+});
+
+test('the hat\'s Metal type, Darken and Air: off by default (the same sound), Many partials renders, Darken takes the top away as it decays, Air adds hiss', () => {
+  const S = H.create(48000), hat = S.engineById('hat');
+  for (const id of ['kind', 'darken', 'air']) { const p = hat.params.find(q => q.id === id); assert.ok(p && p.def === 0 && p.noRoll, id); }
+  const base = { decay: 500, tone: 8000, res: 4 }, plain = S.render('hat', base, 3);
+  assert.deepStrictEqual(S.render('hat', Object.assign({ kind: 0, darken: 0, air: 0 }, base), 3), plain, 'off changes nothing');
+  const many = S.render('hat', Object.assign({ kind: 1 }, base), 3);
+  assert.ok(many.every(Number.isFinite) && many.length === plain.length && many.some((v, i) => Math.abs(v - plain[i]) > 0.05), 'Many partials: another sound');
+  const hi = (x, from) => bandShare(x.subarray(Math.round(from * 48000)), 48000, 10000, 24000);
+  const dark = S.render('hat', Object.assign({ darken: 1 }, base), 3);
+  assert.ok(hi(dark, 0.3) < hi(plain, 0.3) / 3, 'Darken: less top late in the sound ' + hi(dark, 0.3).toFixed(3) + ' vs ' + hi(plain, 0.3).toFixed(3));
+  const low = Object.assign({ bright: 500 }, base), airy = S.render('hat', Object.assign({ air: 1 }, low), 3), dry = S.render('hat', low, 3);
+  assert.ok(bandShare(airy, 48000, 1000, 5000) > 2 * bandShare(dry, 48000, 1000, 5000), 'Air: hiss outside the ring');
+});
+
+test('the Pinged resonator\'s strike: every material renders and differs, Damp and Contact take the top away, Snares add rattle, Bounce strikes again', () => {
+  const S = H.create(48000), base = { pitch: 500, decay: 60, click: 0.3 };
+  const sounds = [0, 1, 2, 3].map(m => S.render('rim', Object.assign({ material: m, contact: 0.05 }, base), 4));
+  for (let a = 0; a < 4; a++) { assert.ok(sounds[a].every(Number.isFinite) && sounds[a].length > 100, 'material ' + a); for (let b = a + 1; b < 4; b++) assert.ok(sounds[a].length !== sounds[b].length || sounds[a].some((v, i) => Math.abs(v - sounds[b][i]) > 0.05), a + ' vs ' + b); }
+  const top = x => bandShare(x, 48000, 3000, 24000), shell = Object.assign({}, base, { material: 2, pitch: 1500 });
+  assert.ok(top(S.render('rim', Object.assign({ damp: 1, click: 0 }, shell), 4)) < top(S.render('rim', Object.assign({ damp: 0, click: 0 }, shell), 4)) / 1.6, 'Damp: less top');
+  assert.ok(top(S.render('rim', Object.assign({ contact: 2, click: 0 }, shell), 4)) < top(S.render('rim', Object.assign({ contact: 0.03, click: 0 }, shell), 4)) / 3, 'a long Contact: a softer strike');
+  const low = Object.assign({}, base, { material: 2 });
+  assert.ok(bandShare(S.render('rim', Object.assign({ snare: 1 }, low), 4), 48000, 3000, 9000) > 3 * bandShare(S.render('rim', low, 4), 48000, 3000, 9000), 'Snares: rattle at 3-9 kHz');
+  // Bounce: a second strike at Bounce time (a jump in level after a quiet moment)
+  const b = S.render('rim', Object.assign({ bounce: 0.6, bounceTime: 30, decay: 10, click: 0 }, { pitch: 500, material: 2 }), 4);
+  const lvl = (a, z) => { let m = 0; for (let i = Math.round(a * 48); i < Math.round(z * 48); i++) m = Math.max(m, Math.abs(b[i])); return m; };
+  assert.ok(lvl(31, 34) > 5 * lvl(26, 29), 'a second strike at 30 ms: ' + lvl(26, 29) + ' -> ' + lvl(31, 34));
+  const r = S.roll('rim', S.defaultsFor('rim').params, null, 9, 'rim');
+  assert.ok(r.bounce === 0 && Number.isInteger(r.material), 'Roll leaves Bounce off, and picks a whole material');
+});
+
+test('the Envelope: off by default (the same sound), Attack moves the peak later, Curve shapes it, Hold keeps every generator at its level for longer', () => {
+  const S = H.create(48000), fx = S.fxDefaults();
+  assert.ok(fx.attack === 0 && fx.hold === 0 && fx.curve === 0.5 && !S.fxOn(fx), 'off by default');
+  assert.ok(S.fxOn(Object.assign({}, fx, { attack: 10 })) && S.fxOn(Object.assign({}, fx, { hold: 10 })), 'Attack and Hold turn the effects on');
+  const at = (x, ms) => { let s = 0; const a = Math.round(ms * 48); for (let i = a; i < a + 240; i++) s += (x[i] || 0) ** 2; return Math.sqrt(s / 240); };
+  const peak = x => { let k = 0; for (let i = 1; i < x.length; i++) if (Math.abs(x[i]) > Math.abs(x[k])) k = i; return k / 48; };
+  for (const e of S.ENGINES) {
+    const p = S.defaultsFor('kick1', e.id).params, plain = S.render(e.id, p, 3), x = S.render(e.id, p, 3, fx);
+    assert.deepStrictEqual(x, plain, e.id + ': the defaults change nothing');
+    const held = S.render(e.id, p, 3, Object.assign({}, fx, { hold: 200 }));
+    assert.ok(held.length >= plain.length + 199 * 48 || held.length === S.MAX_FRAMES, e.id + ': Hold makes it longer');
+    const start = Math.max(at(held, 0), at(held, 5), at(held, 10));
+    if (!['blips', 'clap'].includes(e.id)) assert.ok(at(held, 150) > 0.3 * start && at(held, 150) > 1.5 * at(plain, 150), e.id + ': held at 150 ms ' + (at(held, 150) / start).toFixed(2));
+    if (!['blips', 'clap'].includes(e.id)) assert.ok(peak(S.render(e.id, p, 3, Object.assign({}, fx, { attack: 60 }))) > peak(plain) + 3, e.id + ': Attack moves the peak');
+  }
+  const p = { decay: 800 }, early = c => at(S.render('fm', p, 3, Object.assign({}, fx, { attack: 80, curve: c })), 20);
+  assert.ok(early(0) > 2 * early(0.5) && early(0.5) > 2 * early(1), 'Curve: a fast start is louder early, a slow start quieter');
+  const cut = S.render('hat', { decay: 500, cut: 100 }, 3, Object.assign({}, fx, { hold: 200 }));
+  assert.ok(cut.length < 0.2 * 48000, 'a choked (Cut) hat still ends at the cut');
+});
+
+test('starting Envelopes and a rolled Envelope: the hats and the voice start with an attack, the drums at once; Roll keeps locks, stays short on drums, and leaves the generator roll as it was', () => {
+  const S = H.create(48000);
+  assert.ok(S.shapeFor('chh').attack > 0 && S.shapeFor('kick1', 'voice').attack > 0, 'a softer front on the hats and the voice');
+  for (const pad of ['kick1', 'snare', 'clap', 'rim', 'tom1']) assert.deepStrictEqual(S.shapeFor(pad), { attack: 0, curve: 0.5, hold: 0 }, pad + ' starts at once');
+  assert.strictEqual(S.shapeFor('chh', 'fm').attack, 0, 'a pad Envelope goes with its own generator only');
+  const fx = S.fxDefaults(), p = S.defaultsFor('kick1').params;
+  const a = S.rollShape('kick', p, fx, null, 7), b = S.rollShape('kick', p, fx, null, 7);
+  assert.deepStrictEqual(a, b, 'the same seed, the same Envelope');
+  for (let seed = 1; seed < 300; seed++) {
+    const r = S.rollShape('kick', p, fx, null, seed);
+    assert.ok(r.attack >= 0 && r.attack <= 5 && r.hold >= 0 && r.hold <= 150 && r.curve >= 0.15 && r.curve <= 0.85, 'kick: short attacks ' + JSON.stringify(r));
+    assert.strictEqual(r.drive, 0, 'other effects untouched');
+  }
+  const kept = S.rollShape('fm', p, Object.assign({}, fx, { attack: 77, hold: 99 }), new Set(['fx:attack', 'fx:hold']), 3);
+  assert.ok(kept.attack === 77 && kept.hold === 99, 'locked Envelope settings stay');
+  assert.deepStrictEqual(S.roll('fm', S.defaultsFor('kick1', 'fm').params, new Set(['fx:attack']), 5, 'kick1'), S.roll('fm', S.defaultsFor('kick1', 'fm').params, null, 5, 'kick1'), 'the generator rolls as before');
+});
