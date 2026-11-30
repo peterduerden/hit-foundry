@@ -54,7 +54,7 @@ The page is plain HTML, CSS and JavaScript that runs in the visitor's browser, s
 external files and sends nothing anywhere.
 
 ```
-node tools/make-deploy-zip.js     # writes deploy/hit-foundry-upload.zip
+node tools/make-deploy-zip.js     # writes deploy/hit-foundry-v<version>.zip, e.g. hit-foundry-v0.1.zip
 ```
 
 The zip holds only what the site needs (`index.html`, `favicon.ico`, `CHANGES.md`, `css/`, `js/`, `img/help/` and a `.htaccess`). Upload it

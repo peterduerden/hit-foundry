@@ -1,4 +1,4 @@
-// Builds deploy/hit-foundry-upload.zip: just the files a web host needs (no tests, tools, server or docs).
+// Builds deploy/hit-foundry-v<version>.zip (for instance hit-foundry-v0.1.zip): just the files a web host needs (no tests, tools, server or docs).
 // Extract it inside the folder you want the site in (for example public_html/hit-foundry on cPanel hosting).
 // Usage: node tools/make-deploy-zip.js            pack the version in index.html, then move index.html on to the next one
 //        node tools/make-deploy-zip.js --same     pack again without moving the version on (a fix to the zip just made)
@@ -15,7 +15,7 @@ const CRC_T = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0;
 const crc32 = b => { let c = 0xFFFFFFFF; for (const v of b) c = CRC_T[(c ^ v) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
 
 const ROOT = path.join(__dirname, '..');
-const OUT = path.join(ROOT, 'deploy', 'hit-foundry-upload.zip');
+const outPath = v => path.join(ROOT, 'deploy', 'hit-foundry-v' + v + '.zip'); // the version in the name: hit-foundry-v0.1.zip
 
 // the version: in the title bar (<span class="version">) and the page title
 const INDEX = path.join(ROOT, 'index.html');
@@ -45,9 +45,9 @@ add('.htaccess', path.join(ROOT, 'deploy', '.htaccess'));
 
 (async () => {
   const blob = UnoZip.makeZip(files, crc32);
-  fs.writeFileSync(OUT, Buffer.from(await blob.arrayBuffer()));
+  fs.writeFileSync(outPath(version), Buffer.from(await blob.arrayBuffer()));
   const total = files.reduce((a, f) => a + f.data.length, 0);
-  console.log('wrote', OUT);
+  console.log('wrote', outPath(version));
   console.log(files.length + ' files, ' + (total / 1024).toFixed(0) + ' KB uncompressed:');
   files.forEach(f => console.log('  ' + f.name));
   console.log('version ' + version + ' packed');
