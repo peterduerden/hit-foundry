@@ -55,7 +55,7 @@ async function main() {
       return { text: bar.querySelector('h1').textContent.replace(/\\s+/g, ' ').trim(), page: document.title, heights: [H(bar.querySelector('.logo')), H(document.getElementById('btnWav')), H(document.getElementById('btnHelp')), H(document.getElementById('optRate'))] }; })()`);
     check(head.text === 'HIT Foundry ' + version && head.page === 'Hit Foundry ' + version && head.heights.every(h => h === 32), 'the header: HIT logo, Foundry and the version; everything 32 px high ' + JSON.stringify(head));
     const list = await evaluate(`({ groups: [...document.querySelectorAll('#engineList .group')].map(e => e.textContent), engines: document.querySelectorAll('#engineList button.eng').length, on: [...document.querySelectorAll('#engineList button.eng.on')].map(b => b.dataset.engine), starts: document.getElementById('start').options.length })`);
-    check(list.groups.length === 6 && list.engines === 19 && list.on.length === 1 && list.starts === 12, '19 generators in 6 groups, one chosen, 12 starting points ' + JSON.stringify(list));
+    check(list.groups.length === 4 && list.engines === 19 && list.on.length === 1 && list.starts === 12, '19 generators in 4 groups, one chosen, 12 starting points ' + JSON.stringify(list));
     check(await $v('#optRate') === '48000' && await $v('#optBits') === '24', 'starts at 48 kHz, 24-bit');
     const canv = await evaluate(`[...document.querySelectorAll('canvas')].map(c => [c.width, c.height, (() => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; })()])`);
     check(canv.length === 2 && canv[0][0] > 900 && canv[0][1] >= 220 && canv.every(c => c[2] > 1000), 'a big waveform and a spectrum, both drawn ' + JSON.stringify(canv));
@@ -63,9 +63,13 @@ async function main() {
     check(/48 kHz · 24-bit/.test(info0), 'the info line: ' + info0);
 
     // a generator: its settings with locks
+    // the Extra tweaks: the metal cymbal's Cut and Top below the others, in their own colour, without locks; none for most generators
+    await evaluate(`document.querySelector('#engineList button[data-engine="cymbal"]').click()`);
+    const extra = await evaluate(`(() => { const x = [...document.querySelectorAll('#params input.extra')], all = [...document.querySelectorAll('#params input[type=range]')], head = document.getElementById('extraHead'); return { head: !!head, rows: x.map(r => r.dataset.param).join(','), locks: document.querySelectorAll('#params button.lock').length, others: all.length - x.length, last: all.slice(-2).every(r => r.classList.contains('extra')), after: !!head && x.every(r => head.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING), colour: x[0] && x[0].style.accentColor }; })()`);
+    check(extra.head && extra.rows === 'cut,top' && extra.locks === extra.others && extra.last && extra.after && !!extra.colour, 'the cymbal: Cut and Top under Extra tweaks, no locks, their own colour ' + JSON.stringify(extra));
     await evaluate(`document.querySelector('#engineList button[data-engine="voice"]').click()`);
-    const voice = await evaluate(`({ name: document.getElementById('engName').textContent, rows: document.querySelectorAll('#params input[type=range]').length, locks: document.querySelectorAll('#params button.lock').length, title: document.getElementById('soundName').value })`);
-    check(voice.rows > 5 && voice.rows === voice.locks && /Kick - /.test(voice.title), 'choosing a generator shows its settings, each with a lock, and names the sound ' + JSON.stringify(voice));
+    const voice = await evaluate(`({ name: document.getElementById('engName').textContent, rows: document.querySelectorAll('#params input[type=range]').length, locks: document.querySelectorAll('#params button.lock').length, extraHidden: !document.getElementById('extraHead'), title: document.getElementById('soundName').value })`);
+    check(voice.extraHidden && voice.rows > 5 && voice.rows === voice.locks && /Kick - /.test(voice.title), 'choosing a generator shows its settings, each with a lock, and names the sound ' + JSON.stringify(voice));
 
     // download WAVs at each rate and bit depth: the header matches, the samples are what the page plays
     let n = 0;
@@ -86,12 +90,29 @@ async function main() {
     const ab = () => evaluate(`(() => { const b = document.getElementById('fxSwitch'); return document.getElementById('fx-bits').value + ' ' + document.getElementById('fxState').textContent + ' ' + b.getAttribute('aria-checked') + ' ' + b.disabled + ' ' + document.getElementById('fx').classList.contains('kept'); })()`);
     let t = await ab(); check(t === '4 On true false false', 'moving Bits turns the effects on, and the switch shows it: ' + t);
     await evaluate(`document.getElementById('fxSwitch').click()`);
-    t = await ab(); check(t === '24 Off false false true', 'the switch turns them off, and keeps them (dimmed): ' + t);
+    t = await ab(); check(t === '24 Off false false false', 'the (hidden) Effects switch turns them off, and keeps them: ' + t);
     await evaluate(`document.getElementById('fxSwitch').click()`);
     t = await ab(); check(t === '4 On true false false', 'and on again, as they were: ' + t);
+    await evaluate(`['fx-attack', 'fx-hold'].forEach(id => { const r = document.getElementById(id); r.value = 0; r.dispatchEvent(new Event('input')); })`); // the Envelope off, for these checks
+    const ped = await evaluate(`(() => { const d = document.getElementById('fx-room'), before = d.value; d.focus(); d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      const after = d.value, txt = d.closest('.dial').querySelector('.val').textContent; d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      return { master: document.getElementById('fxSwitchBox').offsetParent === null, pedals: document.querySelectorAll('#fx .pedal').length, dials: document.querySelectorAll('#fx .dial').length, turned: +after > +before, txt, back: d.value === before }; })()`);
+    check(ped.master && ped.pedals === 4 && ped.dials === 9 && ped.turned && ped.back && /0\.\d/.test(ped.txt), 'the effects: four pedals, nine knobs (an arrow key turns one), the Effects switch hidden: ' + JSON.stringify(ped));
+    // a switch for each group: Bits and Drive on, the crusher's switch off keeps Bits, the overdrive plays on
+    await evaluate(`(() => { const r = document.getElementById('fx-drive'); r.value = 0.5; r.dispatchEvent(new Event('input')); })()`);
+    const grp = () => evaluate(`['shape', 'drive', 'crush', 'room'].map(g => { const b = document.getElementById('fxSw-' + g); return g + ':' + b.dataset.state + (b.disabled ? '-' : '') + (document.getElementById('fxCol-' + g).classList.contains('kept') ? 'K' : ''); }).join(' ')`);
+    t = await grp(); check(t === 'shape:off- drive:on crush:on room:off-', 'each group shows its own state: ' + t);
+    await evaluate(`document.getElementById('fxSw-crush').click()`);
+    t = await grp() + ' | ' + await ab(); check(t === 'shape:off- drive:on crush:offK room:off- | 24 On true false false', 'the crusher alone off, kept and dimmed; the others play: ' + t);
     await evaluate(`document.getElementById('fxSwitch').click()`);
+    t = await grp() + ' | ' + await ab(); check(t === 'shape:off- drive:offK crush:offK room:off- | 24 Off false false false', 'the Effects switch keeps the rest too (each kept one dims; it is hidden for now): ' + t);
+    await evaluate(`document.getElementById('fxSwitch').click()`);
+    t = await grp() + ' | ' + await ab(); check(t === 'shape:off- drive:on crush:on room:off- | 4 On true false false', 'and brings every kept group back: ' + t);
+    await evaluate(`document.getElementById('fxSw-crush').click()`);
+    await evaluate(`(() => { const r = document.getElementById('fx-bits'); r.value = 24; r.dispatchEvent(new Event('input')); })()`);
+    t = await grp(); check(t === 'shape:off- drive:on crush:off- room:off-', 'moving a setting of a kept group forgets it: ' + t);
     await evaluate(`(() => { const r = document.getElementById('fx-drive'); r.value = 0; r.dispatchEvent(new Event('input')); })()`);
-    t = await ab(); check(t === '24 Off false true false', 'moving an effect while off forgets the kept ones; nothing to switch: ' + t);
+    t = await ab(); check(t === '24 Off false true false', 'every effect off and nothing kept: nothing to switch: ' + t);
 
     // roll: locks hold, the seed moves
     const before = await evaluate(`(() => { document.querySelector('#params button.lock').click(); return { v: document.querySelector('#params input[type=range]').value, info: document.getElementById('info').textContent }; })()`);

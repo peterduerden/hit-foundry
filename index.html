@@ -65,8 +65,8 @@
         <div id="params" class="syn-params"></div>
       </section>
 
-      <section class="panel" aria-labelledby="fxTitle">
-        <div class="panel-head"><h3 id="fxTitle">Effects</h3><div class="fx-switch"><button id="fxSwitch" class="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="fxTitle" data-state="off"><span class="knob"></span></button><label id="fxState" for="fxSwitch" class="state">Off</label></div></div>
+      <section class="fx-row" aria-labelledby="fxTitle">
+        <div class="fx-row-head"><h3 id="fxTitle" class="sr-only">Effects</h3><div id="fxSwitchBox" class="fx-switch"><button id="fxSwitch" class="toggle" type="button" role="switch" aria-checked="false" aria-labelledby="fxTitle" data-state="off"><span class="knob"></span></button><label id="fxState" for="fxSwitch" class="state">Off</label></div></div>
         <div id="fx"></div>
       </section>
     </div>
@@ -101,7 +101,7 @@
         </figure>
         <dl>
           <dt>Top bar</dt><dd>The sample rate and bit depth of the file (see The sound), the recipe and WAV buttons (see Files), <b>?</b> for this help and ☀ / ☾ to switch between the light and dark theme (remembered; the first visit follows your system setting).</dd>
-          <dt>Start from, generators</dt><dd>The list on the left. A starting point picks a generator, settings and 🎲 Roll ranges that suit that kind of sound; the hats, the cymbals and the voice also begin with a little Envelope attack. Click any generator to use it instead: each part of a kit can come from any of them.</dd>
+          <dt>Start from, generators</dt><dd>The list on the left. A starting point picks a generator, settings and 🎲 Roll ranges that suit that kind of sound; the hats and the voice also begin with a little Envelope attack. Click any generator to use it instead: each part of a kit can come from any of them.</dd>
           <dt>Keys</dt><dd><kbd>Space</kbd> plays, <kbd>R</kbd> rolls (not while typing in the Name box).</dd>
         </dl>
       </section>
@@ -122,7 +122,8 @@
         </figure>
         <dl>
           <dt>Sliders</dt><dd>Pitches and times move in steps that sound even (a ratio per step), named choices and whole numbers one at a time, the rest in equal steps. A pitch also shows its nearest note (A4 = 440 Hz).</dd>
-          <dt>🔒, 🎲 Roll, Reset</dt><dd>Roll picks new settings (and new noise) for everything not locked, in ranges that suit the starting point, and a new Envelope: mostly a short attack, now and then a hold, in proportion to the decay. Reset goes back to the starting settings and Envelope. Locks stay.</dd>
+          <dt>🔒, 🎲 Roll, Reset</dt><dd>Roll picks new settings (and new noise) for everything not locked, in ranges that suit the starting point (the more drastic ones, such as Darken, Air, Noise length and Bounce, stay off most of the time), and a new Envelope: mostly a short attack, now and then a hold, in proportion to the decay. Reset goes back to the starting settings and Envelope. Locks stay.</dd>
+          <dt>Extra tweaks</dt><dd>Below the settings of the metal hat and the metal cymbal: Cut and Top. They start off, and Roll never changes them, so they have no lock; their sliders are a different colour.</dd>
           <dt>Length</dt><dd>Up to 10 seconds; a longer sound is faded out at 10 s. Every sound is brought to -1 dB at its peak.</dd>
         </dl>
       </section>
@@ -135,13 +136,14 @@
         <h3>Effects</h3>
         <p class="small">After any generator, in this order: Envelope, Overdrive, Bit crusher, Small room.</p>
         <figure>
-          <img class="help-light" data-src="img/help/effects-light.png" width="1142" height="176" alt="The Effects panel: Envelope (Attack, Curve, Hold, each with a lock), Overdrive, Bit crusher and Small room, with the Effects switch on">
-          <img class="help-dark" data-src="img/help/effects-dark.png" width="1142" height="176" alt="The Effects panel: Envelope (Attack, Curve, Hold, each with a lock), Overdrive, Bit crusher and Small room, with the Effects switch on">
+          <img class="help-light" data-src="img/help/effects-light.png" width="1142" height="176" alt="The effects: four panels in a row (Envelope with Attack, Curve and Hold, each with a lock; Overdrive; Bit crusher; Small room), each with knobs and its own switch">
+          <img class="help-dark" data-src="img/help/effects-dark.png" width="1142" height="176" alt="The effects: four panels in a row (Envelope with Attack, Curve and Hold, each with a lock; Overdrive; Bit crusher; Small room), each with knobs and its own switch">
         </figure>
         <dl>
-          <dt>Effects switch</dt><dd>At the top of the panel. Off takes all the effects out and keeps them (dimmed); on puts them back as they were, to compare with and without. Moving an effect while they are off starts again from there. With every effect at its start, there is nothing to switch.</dd>
+          <dt>Effects switches</dt><dd>The four effects sit in a row of panels, in the order they work, each with its switch at the foot (the light is lit while the effect is on). Off takes that effect out and keeps its settings (dimmed); on puts them back as they were, to compare with and without it. Moving one of its settings while it is off starts again from there. An effect at its start has nothing to switch.</dd>
+          <dt>Knobs</dt><dd>Drag a knob up or down to turn it (hold Shift for fine moves). Once you have clicked it, the mouse wheel and the arrow keys turn it too (Page Up and Page Down in bigger steps).</dd>
           <dt>Envelope</dt><dd>Works with the generator itself. Hold keeps its ringing and noise at full level before they decay (its clicks and strikes stay short), and Attack fades the start in, with a Curve from a fast start to a slow swell. An attack longer than the sound's decay swallows the hit: keep it shorter for a hit with a soft front, or raise the decay or the hold for a swell.</dd>
-          <dt>Starting values, 🎲 Roll</dt><dd>The effects start off, except a little Envelope attack on the hats, the cymbals and the voice. Roll leaves them alone, except the Envelope: lock its settings to keep them.</dd>
+          <dt>Starting values, 🎲 Roll</dt><dd>The effects start off, except a little Envelope attack on the hats and the voice. Roll leaves them alone, except the Envelope: lock its settings to keep them.</dd>
           <dt>Overdrive</dt><dd>It brings the sound to full level before it saturates, so a lot of drive flattens a soft attack again.</dd>
         </dl>
         <div id="helpFx"></div>

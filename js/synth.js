@@ -1,8 +1,13 @@
 /*
- * Hit Foundry's sound engine: synthesised drums and percussion (19 generators in six groups: drums, FM, chip, modelled objects,
+ * Hit Foundry's sound engine: synthesised drums and percussion (19 generators in four groups: drums, FM, modelled objects,
  * modular / FX and a formant voice), with overdrive, a bit crusher and a small room. It began as the UNO Drum Sound Pack Builder's
  * generator (32 kHz, 12 bits) and works here at 44.1, 48 or 96 kHz for 16-bit, 24-bit or 32-bit float WAV files. Each engine is a
  * long-published synthesis method, named after what it does: no brand or product names.
+ *
+ * One file for two apps: Hit Foundry and the UNO Drum Sound Pack Builder, which gets a copy from tools/sync-generator.js (never edit
+ * that copy). HitSynth.create(32000, { profile: 'uno' }) is the builder's: the UNO Drum's 32 kHz, rendered at 4 × (128 kHz) and
+ * decimated with the builder's own filter (a Blackman-windowed sinc, at least 70 dB down from 16 kHz: the unit's 12 bits), 2.048 s at
+ * most (the unit's longest sound), the settings' ranges as on the unit (decays to 2 s, nothing above 16 kHz) and Bits up to 12.
  *
  * HitSynth.create(rate) gives the engine for one sample rate (made once per rate, then kept). Every sound is rendered at 3 × the
  * rate (2 × at 96 kHz), so oscillators and filters behave well up to the top of the band, then low-pass filtered (a Kaiser-windowed
@@ -17,17 +22,21 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const RATES = [44100, 48000, 96000], BITS = [16, 24, 32];
+  const PROFILES = { uno: { rate: 32000 } }; // the UNO Drum Sound Pack Builder's
   const made = {};
-  /** the engine for one sample rate (44100, 48000 or 96000) */
-  function create(rate = 48000) {
-    if (!RATES.includes(rate)) throw new Error('Unsupported sample rate: ' + rate);
-    return made[rate] || (made[rate] = build(rate));
+  /** the engine for one sample rate (44100, 48000 or 96000), or for a profile ({ profile: 'uno' } at 32000) */
+  function create(rate = 48000, opts = {}) {
+    const profile = opts.profile || null;
+    if (profile ? !PROFILES[profile] || PROFILES[profile].rate !== rate : !RATES.includes(rate)) throw new Error('Unsupported sample rate: ' + rate + (profile ? ' (' + profile + ')' : ''));
+    const key = rate + (profile ? ':' + profile : '');
+    return made[key] || (made[key] = build(rate, profile === 'uno'));
   }
-  return { RATES, BITS, create };
+  return { RATES, BITS, PROFILES, create };
 
-  function build(RATE) {
-    const OS = RATE >= 88200 ? 2 : 3, FS = RATE * OS; // 132.3 / 144 / 192 kHz inside
-    const MAX_SECONDS = 10, MAX_FRAMES = Math.round(MAX_SECONDS * RATE); // the longest sound
+  function build(RATE, UNO) {
+    const OS = UNO ? 4 : RATE >= 88200 ? 2 : 3, FS = RATE * OS; // 128 kHz (UNO) / 132.3 / 144 / 192 kHz inside
+    const MAX_FRAMES = UNO ? 0xFFFF : Math.round(10 * RATE), MAX_SECONDS = UNO ? MAX_FRAMES / RATE : 10; // the longest sound (the UNO Drum's: 2.048 s)
+    const BITS_OFF = UNO ? 12 : 24; // the crusher's Bits at this value is off (the UNO Drum's own depth is 12)
     const TAU = 2 * Math.PI, LN1000 = Math.log(1000); // -60 dB
 
     // ------------------------------------------------------------ building blocks (all at FS)
@@ -87,9 +96,21 @@
     // The low-pass before decimation: a windowed sinc (Kaiser, beta for 100 dB), flat to 20 kHz (90 % of half the rate at 96 kHz),
     // at least 100 dB down from half the output rate, where the output's band ends (the test checks both). The taps come from Kaiser's
     // formula for that width and depth: about 385 at 44.1 and 48 kHz, 260 at 96 kHz.
+    // The UNO profile keeps the builder's own filter (a Blackman-windowed sinc, cut-off 15 kHz, 385 taps: flat to about 14 kHz, at least
+    // 70 dB down from 16 kHz), so its sounds are made as they always were.
     const PASS = Math.max(20000, Math.min(0.45 * RATE, 40000)), STOP = RATE / 2, ATT = 100;
-    const TAPS = (Math.ceil((ATT - 8) / (2.285 * TAU * (STOP - PASS) / FS)) | 1) + 0, CUTOFF = (PASS + STOP) / 2;
-    const FIR = (() => {
+    const TAPS = UNO ? 385 : (Math.ceil((ATT - 8) / (2.285 * TAU * (STOP - PASS) / FS)) | 1) + 0, CUTOFF = UNO ? 15000 : (PASS + STOP) / 2;
+    const FIR = UNO ? (() => {
+      const h = new Float64Array(TAPS), m = (TAPS - 1) / 2, fc = CUTOFF / FS;
+      let sum = 0;
+      for (let i = 0; i < TAPS; i++) {
+        const k = i - m, sinc = k === 0 ? 2 * fc : Math.sin(TAU * fc * k) / (Math.PI * k);
+        const w = 0.42 - 0.5 * Math.cos(TAU * i / (TAPS - 1)) + 0.08 * Math.cos(2 * TAU * i / (TAPS - 1));
+        h[i] = sinc * w; sum += h[i];
+      }
+      for (let i = 0; i < TAPS; i++) h[i] /= sum;
+      return h;
+    })() : (() => {
       const I0 = v => { let sum = 1, term = 1; for (let k = 1; k < 40; k++) { term *= (v / (2 * k)) * (v / (2 * k)); sum += term; } return sum; };
       const beta = 0.1102 * (ATT - 8.7), h = new Float64Array(TAPS), m = (TAPS - 1) / 2, fc = CUTOFF / FS;
       let sum = 0;
@@ -141,20 +162,28 @@
           P('bright', 'Brightness', 300, 11000, 6500, 'Hz', { log: true, roll: [4000, 9000] }), P('metal', 'Metal / noise', 0, 1, 0.75, '', { step: 0.01 }),
           P('spread', 'Metal pitch', 0.5, 2, 1, '×', { step: 0.01, log: true, roll: [0.7, 1.5] }), P('res', 'Resonance', 0.5, 12, 1.2, '', { step: 0.05, log: true, roll: [0.7, 2.5] }),
             P('cut', 'Cut', 30, 8000, 8000, 'ms', { log: true, off: 8000, noRoll: true, about: 'Chokes the sound here, with a fast fade: a gate closing, or a hand on the cymbal (8 s = off)' }), P('top', 'Top', 3000, 20000, 20000, 'Hz', { log: true, off: 20000, noRoll: true, about: 'A low-pass that softens the very top (20 kHz = off)' }),
-          P('kind', 'Metal type', 0, 1, 0, '', { step: 1, labels: ['Six squares', 'Many partials'], noRoll: true, about: 'Six squares: the classic analog clang. Many partials: 48 unrelated tones from 1.5 to 16 kHz, the higher ones dying sooner, as a real cymbal' }),
-          P('darken', 'Darken', 0, 1, 0, '', { step: 0.01, noRoll: true, about: 'The top fades first: a low-pass that falls as the sound decays (0 = off)' }),
-          P('air', 'Air', 0, 1, 0, '', { step: 0.01, noRoll: true, about: 'Hiss beside the band-pass (through the high-pass only): an airy, open wash under the ring (0 = off)' })],
+          P('kind', 'Metal type', 0, 1, 0, '', { step: 1, labels: ['Six squares', 'Many partials'], roll: [0, 1], about: 'Six squares: the classic analog clang. Many partials: 48 unrelated tones from 1.5 to 16 kHz, the higher ones dying sooner, as a real cymbal' }),
+          P('darken', 'Darken', 0, 1, 0, '', { step: 0.01, roll: [0.1, 0.6], rollOff: 2 / 3, about: 'The top fades first: a low-pass that falls as the sound decays (0 = off)' }),
+          P('air', 'Air', 0, 1, 0, '', { step: 0.01, roll: [0.05, 0.4], rollOff: 2 / 3, about: 'Hiss beside the band-pass (through the high-pass only): an airy, open wash under the ring (0 = off)' })],
         render: hat },
       { id: 'cymbal', name: 'Metal cymbal', about: 'The metallic bank and noise in two bands (a lower body that dies first, a bright wash that lasts), with a bell for rides.',
-        params: [P('decay', 'Decay', 200, 2048, 1600, 'ms', { log: true, roll: [700, 2048] }), P('tone', 'Tone', 3000, 12000, 7000, 'Hz', { log: true, roll: [4500, 10000] }),
+        params: [P('decay', 'Decay', 200, 2048, 1600, 'ms', { log: true, roll: [700, 2048] }), P('tone', 'Tone', 1000, 12000, 7000, 'Hz', { log: true, roll: [4500, 10000] }),
           P('metal', 'Metal / noise', 0, 1, 0.6, '', { step: 0.01 }), P('body', 'Body', 0, 1, 0.4, '', { step: 0.01 }), P('bell', 'Bell', 0, 1, 0.1, '', { step: 0.01 }),
-          P('bellPitch', 'Bell pitch', 300, 1600, 700, 'Hz', { log: true }), P('spread', 'Metal pitch', 0.5, 2, 1, '×', { step: 0.01, log: true, roll: [0.7, 1.5] }),
-            P('cut', 'Cut', 30, 8000, 8000, 'ms', { log: true, off: 8000, noRoll: true, about: 'Chokes the sound here, with a fast fade: a gate closing, or a hand on the cymbal (8 s = off)' }), P('top', 'Top', 3000, 20000, 20000, 'Hz', { log: true, off: 20000, noRoll: true, about: 'A low-pass that softens the very top (20 kHz = off)' })],
+          P('bellPitch', 'Bell pitch', 300, 1600, 700, 'Hz', { log: true }), P('spread', 'Metal pitch', 0.25, 2, 1, '×', { step: 0.01, log: true, roll: [0.7, 1.5] }),
+            P('cut', 'Cut', 30, 8000, 8000, 'ms', { log: true, off: 8000, noRoll: true, about: 'Chokes the sound here, with a fast fade: a gate closing, or a hand on the cymbal (8 s = off)' }), P('top', 'Top', 3000, 20000, 20000, 'Hz', { log: true, off: 20000, noRoll: true, about: 'A low-pass that softens the very top (20 kHz = off)' }),
+          P('wash', 'Noise length', 0.02, 1, 1, '× decay', { log: true, roll: [0.05, 0.6], rollOff: 2 / 3, about: 'How long the noise lasts, as a share of the Decay: shorter, and the noise is a burst at the strike while the metal rings on (1 = as long as the metal)' }),
+          P('darken', 'Darken', 0, 1, 0, '', { step: 0.01, roll: [0.1, 0.6], rollOff: 2 / 3, about: 'The top fades first: a low-pass that falls as the sound decays (0 = off)' }),
+          P('kind', 'Metal type', 0, 1, 0, '', { step: 1, labels: ['Six squares', 'Many partials'], roll: [0, 1], about: 'Six squares: the classic analog clang. Many partials: 48 unrelated tones from 1.5 to 16 kHz, the higher ones dying sooner (dense and tonal)' })],
         render: cymbal },
       { id: 'cowbell', name: 'Two-square bell', about: 'Two square waves about a fifth apart, band-passed, with a fast knock and a longer ring.',
-        params: [P('pitch', 'Pitch', 250, 1200, 560, 'Hz', { log: true, roll: [400, 900] }), P('interval', 'Interval', 1.1, 2, 1.48, '×', { step: 0.01, roll: [1.3, 1.7] }),
-          P('decay', 'Decay', 40, 900, 280, 'ms', { log: true, roll: [120, 600] }), P('tone', 'Tone', 800, 5000, 2600, 'Hz', { log: true, roll: [1400, 4000] }),
-          P('knock', 'Knock', 0, 1, 0.6, '', { step: 0.01 })],
+        // Roll: Tone as a multiple of Pitch, Interval in one of two clusters (near a fifth, or near 2.14 as in sampled bells), after
+        // nine reference cowbells (2026-12-02): their fits put Tone 1.8-3 × Pitch and Knock near 0
+        params: [P('pitch', 'Pitch', 250, 1200, 560, 'Hz', { log: true, roll: [400, 900] }),
+          P('interval', 'Interval', 1.1, 2.4, 1.48, '×', { step: 0.01, rollSets: [[1.42, 1.56, 0.6], [2.06, 2.22, 0.4]] }),
+          P('decay', 'Decay', 40, 900, 280, 'ms', { log: true, roll: [90, 600] }),
+          P('tone', 'Tone', 300, 5000, 2600, 'Hz', { log: true, rollRel: ['pitch', 1.6, 5] }),
+          P('knock', 'Knock', 0, 1, 0.6, '', { step: 0.01, roll: [0, 0.7] }),
+          P('mix', 'Upper tone', 0, 1, 0.5, '', { step: 0.01, roll: [0.3, 0.7], about: 'The upper square against the lower: below 0.5 the lower one leads, above it the upper one (0.5 = equal)' })],
         render: cowbell },
       { id: 'rim', name: 'Pinged resonator', about: 'Short ringing modes, struck, with a crack: rim shot, side-stick, claves, woodblock. The material sets which modes ring; contact, damping, snares and bounce shape the strike.',
         params: [P('pitch', 'Pitch', 150, 5000, 1800, 'Hz', { log: true, roll: [900, 3500] }), P('decay', 'Decay', 5, 250, 35, 'ms', { log: true, roll: [10, 120] }),
@@ -165,8 +194,8 @@
           P('clickLen', 'Crack length', 1, 30, 4, 'ms', { log: true, roll: [1, 12], about: 'How long the crack lasts: a tick to a splat' }),
           P('clickTone', 'Crack tone', 200, 10000, 3000, 'Hz', { log: true, roll: [800, 8000], about: 'The crack\'s lowest frequency: low for a full, woody crack, high for a thin tick' }),
           P('snare', 'Snares', 0, 1, 0, '', { step: 0.01, roll: [0, 0.4], about: 'Snare wires rattling under the head: a rim shot rather than a side-stick' }),
-          P('bounce', 'Bounce', 0, 0.9, 0, '', { step: 0.01, noRoll: true, about: 'The stick bounces: a second, softer strike, and a third' }),
-          P('bounceTime', 'Bounce time', 3, 60, 15, 'ms', { log: true, noRoll: true, about: 'The time between the strikes' })],
+          P('bounce', 'Bounce', 0, 0.9, 0, '', { step: 0.01, roll: [0.15, 0.5], rollOff: 2 / 3, about: 'The stick bounces: a second, softer strike, and a third' }),
+          P('bounceTime', 'Bounce time', 3, 60, 15, 'ms', { log: true, roll: [8, 30], about: 'The time between the strikes' })],
         render: rim },
       { id: 'clap', name: 'Multi-burst clap', about: 'Band-passed noise struck a few times a few milliseconds apart, as several hands do, then a softer tail.',
         params: [P('bursts', 'Claps', 1, 6, 4, '', { step: 1, roll: [3, 5] }), P('spread', 'Spread', 3, 30, 9, 'ms', { log: true, roll: [6, 16] }),
@@ -186,12 +215,6 @@
           P('drop', 'Drop', 0, 4, 0.5, 'octaves', { step: 0.05, roll: [0, 2] }), P('dropTime', 'Drop time', 3, 300, 25, 'ms', { log: true }),
           P('decay', 'Decay', 30, 2048, 500, 'ms', { log: true, roll: [80, 1200] }), P('feedback', 'Feedback', 0, 1.5, 0, '', { step: 0.01, roll: [0, 0.9] })],
         render: fm },
-      { id: 'chip', group: 'Chip', name: 'Chip voice', about: 'The voices of 8-bit game consoles: narrow and square pulses, a stepped triangle, and shift-register noise whose short mode loops into a metallic buzz. The volume moves in 16 steps, as on the old chips; sweeps and arpeggios make blips, jumps and jingles.',
-        params: [P('wave', 'Wave', 0, 5, 1, '', LABELS('Pulse 12.5 %', 'Pulse 25 %', 'Square', 'Stepped triangle', 'Noise', 'Metal noise')),
-          P('pitch', 'Pitch', 30, 4000, 440, 'Hz', { log: true, note: true, roll: [80, 2000] }), P('sweep', 'Sweep', -4, 4, -1.5, 'octaves', { step: 0.05, roll: [-3, 1.5] }),
-          P('sweepTime', 'Sweep time', 5, 1000, 120, 'ms', { log: true, roll: [10, 400] }), P('decay', 'Decay', 20, 2048, 300, 'ms', { log: true, roll: [60, 800] }),
-          P('arp', 'Arpeggio', 0, 4, 0, '', Object.assign(LABELS('None', 'Octave', 'Major', 'Minor', 'Fifths'), { def: 0 })), P('arpSpeed', 'Arpeggio step', 15, 150, 45, 'ms', { log: true })],
-        render: chip },
       { id: 'modal', group: 'Modelled', name: 'Struck object', about: 'Modal synthesis: the ringing modes of a real object, each one a resonator, struck by a mallet. Choose a metal bar, marimba, glass, bell, plate or wood block; hardness, strike position and damping shape the hit.',
         params: [P('object', 'Object', 0, 5, 1, '', LABELS('Metal bar', 'Marimba', 'Glass', 'Bell', 'Plate', 'Wood block')),
           P('pitch', 'Pitch', 50, 3000, 440, 'Hz', { log: true, note: true, roll: [110, 1500] }), P('decay', 'Decay', 30, 2048, 900, 'ms', { log: true, roll: [150, 1600] }),
@@ -227,7 +250,13 @@
           P('sweep', 'Sweep', -3, 3, 0, 'octaves', { step: 0.05, roll: [-2, 2] }), P('sweepTime', 'Sweep time', 5, 1000, 150, 'ms', { log: true }),
           P('burst', 'Burst', 1, 500, 30, 'ms', { log: true, roll: [2, 150] }), P('click', 'Noise / click', 0, 1, 0.3, '', { step: 0.01 }), P('damp', 'Damping', 0, 1, 0.3, '', { step: 0.01 })],
         render: comb },
-      { id: 'voice', group: 'Voice', name: 'Formant voice', about: 'Formant synthesis, as in speech synthesisers: a buzz of pulses (the vocal folds) or breath, shaped into a vowel by five resonant filters (the formants), with a consonant in front. Not words: one syllable, as a beatbox makes it: "boom", "ka", "tss", "doh", or a sung "Ooo". Human is soft and wobbly, robot a hard, steady buzz.',
+      { id: 'chip', group: 'Modular / FX', name: 'Chip voice', about: 'The voices of 8-bit game consoles: narrow and square pulses, a stepped triangle, and shift-register noise whose short mode loops into a metallic buzz. The volume moves in 16 steps, as on the old chips; sweeps and arpeggios make blips, jumps and jingles.',
+        params: [P('wave', 'Wave', 0, 5, 1, '', LABELS('Pulse 12.5 %', 'Pulse 25 %', 'Square', 'Stepped triangle', 'Noise', 'Metal noise')),
+          P('pitch', 'Pitch', 30, 4000, 440, 'Hz', { log: true, note: true, roll: [80, 2000] }), P('sweep', 'Sweep', -4, 4, -1.5, 'octaves', { step: 0.05, roll: [-3, 1.5] }),
+          P('sweepTime', 'Sweep time', 5, 1000, 120, 'ms', { log: true, roll: [10, 400] }), P('decay', 'Decay', 20, 2048, 300, 'ms', { log: true, roll: [60, 800] }),
+          P('arp', 'Arpeggio', 0, 4, 0, '', Object.assign(LABELS('None', 'Octave', 'Major', 'Minor', 'Fifths'), { def: 0 })), P('arpSpeed', 'Arpeggio step', 15, 150, 45, 'ms', { log: true })],
+        render: chip },
+      { id: 'voice', group: 'Modular / FX', name: 'Formant voice', about: 'Formant synthesis, as in speech synthesisers: a buzz of pulses (the vocal folds) or breath, shaped into a vowel by five resonant filters (the formants), with a consonant in front. Not words: one syllable, as a beatbox makes it: "boom", "ka", "tss", "doh", or a sung "Ooo". Human is soft and wobbly, robot a hard, steady buzz.',
         params: [P('consonant', 'Consonant', 0, 10, 0, '', LABELS('None', 'B', 'D', 'K', 'T', 'P', 'Ch', 'Ts', 'S', 'Sh', 'H')),
           P('vowel', 'Vowel', 0, 6, 2, '', LABELS('Ooo', 'Oh', 'Ahh', 'Eh', 'Eee', 'Err', 'Mmm')), P('toVowel', 'To vowel', 0, 6, 2, '', LABELS('Ooo', 'Oh', 'Ahh', 'Eh', 'Eee', 'Err', 'Mmm')),
           P('glide', 'Glide time', 10, 800, 120, 'ms', { log: true, roll: [30, 400] }),
@@ -241,7 +270,7 @@
     for (const e of ENGINES) for (const p of e.params) if (p.id === 'pitch' && p.unit === 'Hz') p.note = true;
     // wider than on the UNO Drum (2.048 s, nothing above 16 kHz): decays up to 8 s, bright tones up to 18 kHz
     const WIDER = { snare: { noiseTone: 18000 }, hat: { tone: 18000, bright: 16000 }, cymbal: { tone: 18000 }, zap: { start: 18000, end: 18000 } };
-    for (const e of ENGINES) for (const p of e.params) { if (p.unit === 'ms' && p.max === 2048) p.max = 8000; const w = WIDER[e.id] && WIDER[e.id][p.id]; if (w) p.max = w; }
+    if (!UNO) for (const e of ENGINES) for (const p of e.params) { if (p.unit === 'ms' && p.max === 2048) p.max = 8000; const w = WIDER[e.id] && WIDER[e.id][p.id]; if (w) p.max = w; }
 
     // The effects, after any generator (not changed by 🎲 Roll): a warm overdrive, a bit crusher (bit depth and sample rate) and a small
     // room with a short tail (it lengthens the sound, so it costs memory).
@@ -252,14 +281,17 @@
       P('curve', 'Curve', 0, 1, 0.5, 'curve', { fx: 'shape', step: 0.01, about: 'The shape of the attack: a fast start (resonance building), even, or a slow start (a swell)' }),
       P('hold', 'Hold', 0, 300, 0, 'ms', { fx: 'shape', about: 'How long the sound stays at full level before it decays (0 = it decays at once). Clicks and strikes are not held; the sound gets longer by the hold' }),
       P('drive', 'Drive', 0, 1, 0, '', { fx: 'drive', step: 0.01, about: 'Warm saturation with even harmonics, as a warm amplifier adds' }),
-      P('bits', 'Bits', 1, 24, 24, 'bits', { fx: 'crush', step: 1, about: 'Fewer bits: grit, then noise, then a buzz (24 = off)' }),
+      P('bits', 'Bits', 1, BITS_OFF, BITS_OFF, 'bits', { fx: 'crush', step: 1, about: 'Fewer bits: grit, then noise, then a buzz (' + BITS_OFF + ' = off' + (UNO ? ', the unit\'s own depth' : '') + ')' }),
       P('rate', 'Rate', 300, RATE, RATE, 'Hz', { fx: 'crush', log: true, about: 'A lower sample rate held step by step: metallic, aliased crunch (' + RATE / 1000 + ' kHz = off)' }),
       P('room', 'Mix', 0, 1, 0, '', { fx: 'room', step: 0.01, about: 'How much of the room is heard (0 = off)' }),
       P('roomSize', 'Size', 0.2, 1, 0.5, '', { fx: 'room', step: 0.01, about: 'Small and boxy to medium' }),
       P('roomTime', 'Decay', 60, 800, 220, 'ms', { fx: 'room', log: true, about: 'How long the room rings on (this adds to the sound\'s length)' }),
     ];
     const fxDefaults = () => Object.fromEntries(FX.map(p => [p.id, p.def]));
-    const fxOn = fx => !!fx && ((fx.attack || 0) > 0 || (fx.hold || 0) > 0 || (fx.drive || 0) > 0 || (fx.bits != null && fx.bits < 24) || (fx.rate != null && fx.rate < RATE) || (fx.room || 0) > 0);
+    /** is one effect group doing anything (each has its own switch on the page) */
+    const fxGroupOn = (fx, g) => !!fx && (g === 'shape' ? (fx.attack || 0) > 0 || (fx.hold || 0) > 0 : g === 'drive' ? (fx.drive || 0) > 0
+      : g === 'crush' ? (fx.bits != null && fx.bits < BITS_OFF) || (fx.rate != null && fx.rate < RATE) : g === 'room' ? (fx.room || 0) > 0 : false);
+    const fxOn = fx => FX_GROUPS.some(g => fxGroupOn(fx, g.id));
     const NOTES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
     /** the nearest note to a frequency, as "A4" (A4 = 440 Hz), with how far off it is in cents */
     function noteName(f) {
@@ -272,30 +304,35 @@
     const STARTS = [
       { id: 'kick1', name: 'Kick' }, { id: 'kick2', name: 'Kick, ringing' }, { id: 'snare', name: 'Snare' }, { id: 'clap', name: 'Clap' },
       { id: 'tom1', name: 'Tom, high' }, { id: 'tom2', name: 'Tom, low' }, { id: 'rim', name: 'Rim' }, { id: 'cowbell', name: 'Cowbell' },
-      { id: 'chh', name: 'Hat, closed' }, { id: 'ohh', name: 'Hat, open' }, { id: 'ride', name: 'Ride' }, { id: 'cymbal', name: 'Cymbal' },
+      { id: 'chh', name: 'Hat, closed' }, { id: 'ohh', name: 'Hat, open' }, { id: 'ride', name: 'Ride' }, { id: 'cymbal', name: 'Crash' }, // the crash keeps the id 'cymbal' (recipes name it)
     ];
     // the sound each starting point begins with
     const PAD_DEFAULTS = {
       tom1: { engine: 'tom', params: { pitch: 175 } }, tom2: { engine: 'tom', params: { pitch: 115 } },
       rim: { engine: 'rim' }, cowbell: { engine: 'cowbell' },
-      ride: { engine: 'cymbal', params: { decay: 1400, bell: 0.6, body: 0.25, tone: 8000, metal: 0.75 } }, cymbal: { engine: 'cymbal', params: { decay: 1900, bell: 0.05 } },
+      // the ride and the crash (ids 'ride' and 'cymbal'): the user's choice of two fitted sounds (2026-12-02; recipes "Cymbal match 2" and "Cymbal match 1")
+      ride: { engine: 'cymbal', params: { decay: 3872, tone: 6606, metal: 0.08828, body: 0, bell: 0, bellPitch: 997.6, spread: 0.6428, cut: 1195, top: 6894, wash: 0.02746, darken: 0, kind: 0 } },
+      cymbal: { engine: 'cymbal', params: { decay: 5737, tone: 6834, metal: 0.4748, body: 0.0181, bell: 0, bellPitch: 1111, spread: 0.7266, cut: 3242, top: 9231, wash: 0.3917, darken: 0.4094, kind: 1 } },
       kick1: { engine: 'kick' }, kick2: { engine: 'boom' }, snare: { engine: 'snare' },
       chh: { engine: 'hat', params: { decay: 60 } }, ohh: { engine: 'hat', params: { decay: 480, tone: 8000 } }, clap: { engine: 'clap' },
     };
-    const ENGINE_ROLL = { tom1: { pitch: [140, 260] }, tom2: { pitch: [80, 160] }, chh: { decay: [25, 140] }, ohh: { decay: [250, 1100] }, ride: { bell: [0.3, 0.9], decay: [900, 2048] }, cymbal: { bell: [0, 0.3] } };
+    const ENGINE_ROLL = { tom1: { pitch: [140, 260] }, tom2: { pitch: [80, 160] }, chh: { decay: [25, 140] }, ohh: { decay: [250, 1100] }, 
+      // the ride and the crash: around their starting sounds (2026-12-02). A third number is that setting's rollOff (how often it stays at the start)
+      ride: { decay: [2500, 6000], tone: [5000, 8500], metal: [0.03, 0.3], body: [0, 0.15], bell: [0.1, 0.4, 1 / 2], spread: [0.5, 1], wash: [0.02, 0.12, 0] },
+      cymbal: { decay: [3500, 7500], tone: [5000, 9000], metal: [0.25, 0.7], body: [0, 0.25], bell: [0.05, 0.2, 2 / 3], spread: [0.55, 1.1], wash: [0.2, 0.8, 0], darken: [0.2, 0.6, 1 / 3] } };
 
     /** the engine and settings a pad starts with; with an engine id, that engine's settings (the pad's own where it is the pad's engine) */
     function defaultsFor(padId, engineId) {
       const pd = PAD_DEFAULTS[padId] || { engine: 'kick' }, id = engineId || pd.engine, e = engineById(id);
       if (!e) throw new Error('Unknown engine: ' + id);
       const params = Object.fromEntries(e.params.map(p => [p.id, p.def]));
-      if (id === pd.engine && pd.params) Object.assign(params, pd.params);
+      if (id === pd.engine && pd.params) for (const p of e.params) if (pd.params[p.id] != null) params[p.id] = clampParam(p, pd.params[p.id]); // in range (the UNO profile's 2 s decays)
       return { engine: id, params };
     }
     /** the engines in the order a pad offers them: its own first */
     const enginesFor = padId => { const first = (PAD_DEFAULTS[padId] || {}).engine; return [...ENGINES.filter(e => e.id === first), ...ENGINES.filter(e => e.id !== first)]; };
     // the Envelope a sound starts with: a generator's own (a voice never starts at once), then the starting point's, with its own generator
-    // (metal softened a little at the front). The other effects always start off
+    // (the hats softened a little at the front). The other effects always start off
     const SHAPE_IDS = ['attack', 'curve', 'hold'];
     const ENGINE_SHAPE = { voice: { attack: 12 } };
     const PAD_SHAPE = { chh: { attack: 1.5, curve: 0.35 }, ohh: { attack: 3, curve: 0.4 }, ride: { attack: 2, curve: 0.4 }, cymbal: { attack: 4, curve: 0.4 } };
@@ -322,13 +359,20 @@
       return out;
     }
     const clampParam = (p, v) => { v = Math.min(p.max, Math.max(p.min, +v)); return p.step === 1 ? Math.round(v) : v; };
-    /** new random settings: the locked ones kept, the others picked in their roll range (in ratios for the log ones) */
+    /** new random settings: the locked ones kept, the others picked in their roll range (in ratios for the log ones); a setting with
+     * rollOff stays at the starting point's value (often off) that share of the time, so the more drastic extras come up now and then; rollRel [id, lo, hi]
+     * picks in lo-hi times another setting's new value (listed before it); rollSets [[lo, hi, share], ...] picks one range by share */
     function roll(engineId, params, locks, seed, padId) {
       const e = engineById(engineId), r = rng(seed), out = Object.assign({}, params);
-      const own = padId && PAD_DEFAULTS[padId] && PAD_DEFAULTS[padId].engine === engineId ? ENGINE_ROLL[padId] || {} : {};
+      const mine = padId && PAD_DEFAULTS[padId] && PAD_DEFAULTS[padId].engine === engineId, own = mine ? ENGINE_ROLL[padId] || {} : {};
+      const startVals = mine ? defaultsFor(padId).params : null;
       for (const p of e.params) {
         if ((locks && locks.has(p.id)) || (p.noRoll && !(own[p.id]))) continue;
-        const [lo, hi] = own[p.id] || p.roll || [p.min, p.max], u = r();
+        let [lo, hi, ownOff] = own[p.id] || p.roll || [p.min, p.max], u = r();
+        const off = own[p.id] && ownOff != null ? ownOff : p.rollOff;
+        if (off && r() < off) { out[p.id] = startVals ? startVals[p.id] : p.def; continue; }
+        if (!own[p.id] && p.rollRel) { const k = out[p.rollRel[0]]; lo = k * p.rollRel[1]; hi = k * p.rollRel[2]; }
+        if (!own[p.id] && p.rollSets) { let w = r(); const set = p.rollSets.find(q => (w -= q[2]) < 0) || p.rollSets[p.rollSets.length - 1]; [lo, hi] = set; }
         out[p.id] = clampParam(p, p.log ? lo * Math.pow(hi / lo, u) : lo + (hi - lo) * u);
       }
       return out;
@@ -355,7 +399,7 @@
       if (x.length >= frames(MAX_SECONDS)) fadeEnd(x, Math.round(0.15 * FS), true);
       fadeEnd(x, Math.round(0.003 * FS));
       let y = decimate(x).subarray(0, MAX_FRAMES);
-      if (fx.bits < 24 || fx.rate < RATE) y = crush(y, fx.bits, fx.rate);
+      if (fx.bits < BITS_OFF || fx.rate < RATE) y = crush(y, fx.bits, fx.rate);
       if (fx.room > 0) { y = room(y, fx.room, fx.roomSize, fx.roomTime / 1000); if (y.length >= MAX_FRAMES) fadeEnd(y, Math.round(0.15 * RATE), true); fadeEnd(y, Math.round(0.003 * RATE)); }
       let peak = 0; for (let i = 0; i < y.length; i++) peak = Math.max(peak, Math.abs(y[i]));
       if (peak > 0) { const g = 0.891 / peak; for (let i = 0; i < y.length; i++) y[i] *= g; }
@@ -379,7 +423,7 @@
       let ph = 1, held = 0;
       for (let i = 0; i < y.length; i++) {
         ph += step; if (ph >= 1) { ph -= Math.floor(ph); held = y[i] * k; }
-        out[i] = bits < 24 ? Math.max(-1, Math.min(1, Math.round(held * q) / q)) : held;
+        out[i] = bits < BITS_OFF ? Math.max(-1, Math.min(1, Math.round(held * q) / q)) : held;
       }
       return out;
     }
@@ -767,18 +811,23 @@
       }
       return x;
     }
-    // -- cymbal: a lower band that dies first, a high band that lasts, and bell partials
+    // -- cymbal: a lower band that dies first, a high band that lasts, and bell partials; the noise can be shorter than the metal
+    // (Noise length), the top can fade first (Darken), and the metal can be the many partials of a struck cymbal (Metal type)
     function cymbal(p, r) {
       const ch = choke(p, p.decay / 1000 * 1.05 + 0.01), n = ch.n, x = new Float64Array(n), top = topFilter(p);
-      const bank = metalBank(p.spread, r), lowBp = biquad('bp', p.tone * 0.42, 1.0), highHp = biquad('hp', p.tone, 0.7), highHp2 = biquad('hp', p.tone * 0.8, 0.7);
-      const kLow = decayK(p.decay / 1000 * 0.35), kHigh = decayK(p.decay / 1000), bellRatio = [1, 2.32, 3.95, 5.37], bellAmp = [1, 0.6, 0.35, 0.2];
+      const bank = p.kind === 1 ? partialBank(p.spread, p.decay / 1000, r) : metalBank(p.spread, r), lowBp = biquad('bp', p.tone * 0.42, 1.0), highHp = biquad('hp', p.tone, 0.7), highHp2 = biquad('hp', p.tone * 0.8, 0.7);
+      const kLow = decayK(p.decay / 1000 * 0.35), kHigh = decayK(p.decay / 1000), dark = darkener(p), bellRatio = [1, 2.32, 3.95, 5.37], bellAmp = [1, 0.6, 0.35, 0.2];
       const kBell = bellRatio.map((_, m) => decayK(p.decay / 1000 * (0.7 - 0.12 * m))), eb = [1, 1, 1, 1], bph = bellRatio.map(() => r());
-      let el = 1, eh = 1;
+      // Noise length: the noise's own decay, on top of the bands', so that together it dies in wash × Decay
+      const short = p.wash < 1, kNoise = short ? decayK(p.decay / 1000 * p.wash) / kHigh : 1;
+      let el = 1, eh = 1, en = 1;
       for (let i = 0; i < n; i++) {
-        const src = p.metal * bank() + (1 - p.metal) * (r() * 2 - 1) * 0.8;
+        const src = p.metal * bank() + (1 - p.metal) * (r() * 2 - 1) * 0.8 * (short ? en : 1);
+        if (short && i >= HOLD_N) en *= kNoise;
         let bell = 0;
         for (let m = 0; m < 4; m++) { bph[m] = (bph[m] + p.bellPitch * bellRatio[m] / FS) % 1; bell += Math.sin(TAU * bph[m]) * bellAmp[m] * eb[m]; if (i >= HOLD_N) eb[m] *= kBell[m]; }
-        x[i] = top(lowBp(src) * el * p.body * 1.4 + highHp2(highHp(src)) * eh + bell * p.bell * 0.12) * ch.gain(i) * Math.min(1, i / (FS * 0.0008));
+        const v = lowBp(src) * el * p.body * 1.4 + highHp2(highHp(src)) * eh + bell * p.bell * 0.12;
+        x[i] = top(dark ? dark(v, i) : v) * ch.gain(i) * Math.min(1, i / (FS * 0.0008));
         if (i >= HOLD_N) { el *= kLow; eh *= kHigh; }
       }
       return x;
@@ -791,7 +840,7 @@
       let ef = 1, es = 1;
       for (let i = 0; i < n; i++) {
         const env = p.knock * ef + (1 - p.knock * 0.6) * es * 0.6;
-        x[i] = lp(bp((a() + b()) * 0.5)) * env * Math.min(1, i / (FS * 0.0004));
+        x[i] = lp(bp(a() * (1 - p.mix) + b() * p.mix)) * env * Math.min(1, i / (FS * 0.0004));
         ef *= kf; if (i >= HOLD_N) es *= ks;
       }
       return x;
@@ -862,7 +911,7 @@
       return x;
     }
 
-    const GROUPS = ['Drums', 'FM', 'Chip', 'Modelled', 'Modular / FX', 'Voice'];
-    return { RATE, OS, FS, MAX_FRAMES, MAX_SECONDS, STARTS, ENGINES, GROUPS, FX, FX_GROUPS, PAD_DEFAULTS, engineById, enginesFor, defaultsFor, shapeFor, rollShape, SHAPE_IDS, fxDefaults, fxOn, noteName, roll, render, decimate, newSeed, clampParam };
+    const GROUPS = ['Drums', 'FM', 'Modelled', 'Modular / FX']; // the chip and the voice are in Modular / FX, to keep the list short
+    return { RATE, OS, FS, UNO, BITS_OFF, MAX_FRAMES, MAX_SECONDS, STARTS, ENGINES, GROUPS, FX, FX_GROUPS, PAD_DEFAULTS, engineById, enginesFor, defaultsFor, shapeFor, rollShape, SHAPE_IDS, fxDefaults, fxOn, fxGroupOn, noteName, roll, render, decimate, newSeed, clampParam };
   }
 });

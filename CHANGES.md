@@ -2,6 +2,30 @@
 
 The version is in the title bar. Each release moves it on by 0.1.
 
+## 0.2
+Released Dec 2, 2026
+
+### One generator for two apps
+The UNO Drum Sound Pack Builder now uses this generator too, made for the unit (32 kHz, 2 seconds at most, 12 bits), so every improvement here reaches it as well. Sounds here are made exactly as before.
+
+### A richer metal cymbal
+The metal cymbal has three more settings, as the hat has. Noise length makes the noise shorter than the metal, a share of the Decay, so the cymbal can be a bright burst at the strike with the metal ringing on after it. Darken makes the top fade first, as it decays. Metal type chooses six squares (the classic clang) or many partials, the higher ones dying sooner (dense and tonal). All start off. Tone now goes down to 1 kHz and Metal pitch down to 0.25, for lower, gong-like and trashy cymbals. At their starting values every sound is as before.
+
+### Ride and Crash, with new starting sounds
+The Cymbal starting point is now called Crash: Ride and Crash are two ways of playing the metal cymbal, as Hat, closed and Hat, open are for the metal hat. Recipes made with Cymbal open as Crash. Ride now starts as a short, tight ride: a burst of noise and a ringing metal tail, choked at about 1.2 s. Crash starts as a long, darkening crash with the many-partials metal, choked at about 3.2 s. Both start with a soft attack (2 ms for the ride, 4 ms for the crash). 🎲 Roll stays around each starting sound: the ride keeps its short burst of noise and quiet metal, sometimes with a bell; the crash keeps its long wash and stronger metal. A setting Roll leaves at the start now keeps the starting sound's value (the crash's Darken, say) rather than going off.
+
+### Roll tries the extras, and Extra tweaks
+🎲 Roll now also picks the newer settings of the metal hat, the metal cymbal and the rim: Metal type (either kind, half the time each), Darken, Air, Noise length and Bounce (off most of the time, a moderate amount otherwise) and Bounce time. Lock any of them to keep it. Cut and Top, which start off, are never rolled: they are under Extra tweaks, below the other settings, in a colour of their own and with no lock.
+
+### A cowbell that rolls well
+🎲 Roll on the cowbell now stays where cowbells are: Tone follows Pitch (1.6 to 5 times it, so a high bell isn't dull and a low one isn't buzzy), Interval is near a fifth or near the wider 2.1 of many sampled bells, and Knock and Decay stay more moderate. Interval now goes up to 2.4 and Tone down to 300 Hz, for darker bells. A new setting, Upper tone, sets the upper square against the lower: below the middle the lower one leads, above it the upper one. At its starting values the cowbell sounds as before.
+
+### The effects as a row of pedals
+The four effects (Envelope, Overdrive, Bit crusher, Small room) are now four panels in a row, each with a border in its own colour, knobs instead of sliders, and its own on/off switch at the foot, with a light. Switch one off to hear the sound without just that effect; its settings are kept, and switching it on brings them back. The single Effects switch is gone for now. Drag a knob up or down (Shift for fine moves), or click it and use the wheel or the arrow keys.
+
+### A shorter list of generators
+Chip voice and Formant voice are now under Modular / FX, at the end, so the list down the left has four groups (Drums, FM, Modelled, Modular / FX) and needs less scrolling.
+
 ## 0.1
 Released Nov 30, 2026
 

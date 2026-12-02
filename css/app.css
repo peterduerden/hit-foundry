@@ -75,16 +75,17 @@ kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-
 .syn-params input[type=range] { width: 100%; accent-color: var(--accent); }
 .syn-params output { font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
 .syn-params button.lock { width: 30px; height: 26px; padding: 0; font-size: 13px; opacity: .45; }
+.extra-head { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; margin: 8px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.extra-head h4 { margin: 0; font-size: 13px; }
+.syn-params .lock-gap { width: 30px; }
 .syn-params button.lock.on { opacity: 1; border-color: var(--accent); }
 .panel-head { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
 .panel-head h3 { margin: 0; }
 .panel-head button { padding: 3px 10px; font-size: 12px; }
 /* the effects side by side, each its own column of sliders */
-#fx { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 24px; }
+#fx { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 1400px) { #fx { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 800px) { #fx { grid-template-columns: 1fr; } }
-#fx .syn-params { grid-template-columns: max-content 1fr 6em; }
-#fx .syn-params.with-locks { grid-template-columns: max-content 1fr 6em 30px; }
 /* the Effects switch, as the UNO Drum Editor's Unit settings */
 .fx-switch { display: flex; align-items: center; gap: 8px; }
 button.toggle { position: relative; flex: none; width: 40px; height: 22px; padding: 0; border-radius: 11px; background: var(--panel2); }
@@ -95,7 +96,32 @@ button.toggle:disabled { opacity: .6; }
 @media (prefers-reduced-motion: reduce) { button.toggle .knob { transition: none; } }
 .fx-switch .state { min-width: 2.5em; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; } .fx-switch .state.on { color: var(--accent); }
 #fx.kept { opacity: .5; }
-.syn-fx-title { font-size: 12px; font-weight: 600; border-left: 3px solid; padding-left: 6px; margin: 2px 0 8px; }
+/* the effects: a row of four panels, like pedals, each with a border in its colour: knobs at the top, the name and switch at the foot */
+.fx-row-head { display: flex; justify-content: flex-end; }
+.fx-row-head:has(.fx-switch[hidden]) { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pedal { container-type: inline-size; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; border: 2px solid var(--fx); padding: 14px 12px 10px; }
+.pedal-knobs { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 12px 8px; }
+.pedal-foot { display: flex; align-items: center; justify-content: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pedal-name { font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
+.pedal .led { width: 9px; height: 9px; border-radius: 50%; background: var(--panel2); border: 1px solid var(--line); }
+.pedal.on .led { background: var(--fx); border-color: var(--fx); box-shadow: 0 0 6px var(--fx); }
+.pedal.kept .pedal-knobs { opacity: .5; }
+.fx-ctl { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.fx-ctl button.lock { width: 30px; height: 22px; padding: 0; font-size: 12px; opacity: .45; }
+.fx-ctl button.lock.on { opacity: 1; border-color: var(--accent); }
+/* a knob, as the UNO Drum Editor's: a ring that fills in the effect's colour, the name and value inside */
+.dial { position: relative; container-type: inline-size; width: clamp(68px, 25cqi, 90px); aspect-ratio: 1; cursor: ns-resize; touch-action: none; border-radius: 50%; }
+.dial svg { width: 100%; height: 100%; display: block; }
+.dial .track, .dial .arc { fill: none; stroke-width: 5; stroke-linecap: round; transform: rotate(135deg); transform-origin: 30px 30px; }
+.dial .track { stroke: var(--panel2); } .dial .arc { stroke: var(--arc); }
+.dial .dotp { fill: var(--text); }
+.dial .inner { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-top: 4px; pointer-events: none; text-align: center; }
+.dial .name { font-size: max(10px, 15cqi); line-height: 1.1; color: var(--muted); }
+.dial .val { font-size: max(11px, 18cqi); line-height: 1.2; font-weight: 600; white-space: nowrap; }
+.dial .word { font-size: max(9px, 13cqi); line-height: 1; color: var(--muted); } .dial .word:empty { display: none; }
+.dial .dial-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.dial:has(.dial-input:focus-visible) { outline: 2px solid var(--arc); outline-offset: 2px; }
 
 /* dialogs and Help, as in the UNO apps */
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; width: min(620px, 94vw); }

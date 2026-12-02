@@ -8,19 +8,17 @@ It is for making **new** sounds: kicks, snares, hats and cymbals, but also bells
 
 ## What it does
 
-- **19 generators in six groups**, each a different way of making a sound:
+- **19 generators in four groups**, each a different way of making a sound:
 
   | Group | Generators |
   |---|---|
   | Drums | Pitch-drop kick, Ringing kick, Tone and noise snare, Membrane tom, Metal hat, Metal cymbal, Two-square bell, Pinged resonator (rim shots and side-sticks), Multi-burst clap |
   | FM | FM percussion |
-  | Chip | Chip voice |
   | Modelled | Struck object, Plucked string / drum |
-  | Modular / FX | Low-pass gate, Laser zap, Ring modulator, Random blips, Comb robot |
-  | Voice | Formant voice |
+  | Modular / FX | Low-pass gate, Laser zap, Ring modulator, Random blips, Comb robot, Chip voice, Formant voice |
 
 - **Twelve starting points** (kick, ringing kick, snare, clap, high and low tom, rim, cowbell, closed and open hat, ride,
-  cymbal). Each one picks a generator and settings that suit the sound, and any generator can be used from any starting point.
+  crash). Each one picks a generator and settings that suit the sound, and any generator can be used from any starting point.
 - **🎲 Roll** picks new settings in ranges that suit the starting point. Lock (🔒) the settings you like and roll again.
 - **Effects**, in this order: an **Envelope** (Attack up to 100 ms with a curve, Hold up to 300 ms), **Overdrive**, a
   **Bit crusher** (24 bits down to 1, and the sample rate down to 300 Hz) and a **Small room**. One switch takes them all
@@ -76,13 +74,14 @@ On Windows, `node --test test/` does not find the tests: give the files, as abov
 | Path | Purpose |
 |---|---|
 | `index.html`, `css/app.css` | The page |
-| `js/synth.js` | The sound engine: the generators, the effects, Roll, and the filtering down to the file's rate (also usable from Node) |
+| `js/synth.js` | The sound engine: the generators, the effects, Roll, and the filtering down to the file's rate (also usable from Node). The UNO Drum Sound Pack Builder uses the same file, with its UNO profile (32 kHz, 2.048 s, 12 bits) |
 | `js/wav.js` | WAV files: 16 or 24 bits with dither, or 32-bit float |
 | `js/app.js` | The user interface |
 | `js/changes.js` | Shows CHANGES.md in the Help |
 | `CHANGES.md` | What changed in each version |
 | `tools/make-deploy-zip.js`, `tools/zip.js`, `deploy/.htaccess` | Builds the upload zip for a web host |
 | `tools/make-favicon.js` | Regenerates `favicon.ico` |
+| `tools/sync-generator.js` | Copies `js/synth.js` to the UNO Drum Sound Pack Builder (beside this folder), with a header saying where it came from. Edit the generator here only |
 | `tools/make-help-screenshots.js` | Regenerates the Help pictures in `img/help/` (light and dark) from a made-up demo sound |
 | `img/help/` | The Help pictures |
 | `serve.js` | Local web server (127.0.0.1 only) |
