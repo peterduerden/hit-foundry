@@ -304,3 +304,39 @@ test('the UNO profile (for the Sound Pack Builder): 32 kHz at 4 ×, 2.048 s at m
   const a = U.render('kick', U.defaultsFor('kick1').params, 1), b = H.create(48000).render('kick', H.create(48000).defaultsFor('kick1').params, 1);
   assert.ok(Math.abs(a.length / 32000 - b.length / 48000) < 0.01, 'the same sound, at another rate');
 });
+
+test('the EQ: each shape does what it says, the sound goes through what the display draws, off (or the UNO profile) changes nothing', () => {
+  const S = H.create(48000), d = S.eqDefaults();
+  assert.ok(!d.on && d.adaptive && d.scale === 1 && d.bands.length === 8 && d.bands.filter(b => b.on).map(b => b.type).join() === 'lowcut12,peak,peak,highshelf', 'eight bands, four on, the EQ off');
+  const one = (type, more = {}) => ({ on: true, adaptive: false, scale: 1, bands: [Object.assign({ type, on: true, freq: 1000, gain: 0, q: 0.71 }, more)] });
+  const at = (eq, f) => S.eqResponse(eq, [f])[0];
+  // measured: a sine through the filter, its level once it has settled
+  const measure = (eq, f) => { const n = 24000, x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = Math.sin(2 * Math.PI * f * i / 48000);
+    const y = S.applyEq(x, eq); let a = 0, b = 0; for (let i = n / 2; i < n - 500; i++) { a += y[i] * y[i]; b += x[i] * x[i]; } return 10 * Math.log10(a / b); };
+  for (const [type, more] of [['peak', { gain: 9, q: 2 }], ['lowshelf', { gain: -6 }], ['highshelf', { gain: 6 }], ['lowcut12', {}], ['lowcut48', {}], ['highcut12', {}], ['highcut48', {}], ['notch', { q: 4 }]])
+    for (const f of [200, 700, 1000, 1500, 5000]) { const eq = one(type, more); if (at(eq, f) > -60) assert.ok(Math.abs(measure(eq, f) - at(eq, f)) < 0.3, type + ' at ' + f + ' Hz: measured ' + measure(eq, f).toFixed(2) + ', drawn ' + at(eq, f).toFixed(2)); }
+  assert.ok(Math.abs(at(one('peak', { gain: 9, q: 2 }), 1000) - 9) < 0.01 && Math.abs(at(one('peak', { gain: 9, q: 2 }), 100)) < 0.3, 'a peak: its gain at its frequency, flat far from it');
+  assert.ok(Math.abs(at(one('lowshelf', { gain: -6 }), 30) + 6) < 0.2 && Math.abs(at(one('lowshelf', { gain: -6 }), 15000)) < 0.2, 'a low shelf: its gain below, flat above');
+  assert.ok(Math.abs(at(one('highshelf', { gain: 6 }), 18000) - 6) < 0.3 && Math.abs(at(one('highshelf', { gain: 6 }), 50)) < 0.2, 'a high shelf: its gain above, flat below');
+  assert.ok(Math.abs(at(one('lowcut12'), 1000) + 3) < 0.1 && Math.abs(at(one('lowcut12'), 500) + 12.3) < 0.5, 'a 12 dB low cut: -3 dB at its frequency, -12 an octave below');
+  assert.ok(Math.abs(at(one('lowcut48'), 1000) + 3) < 0.1 && at(one('lowcut48'), 500) < -46, 'a 48 dB low cut: -3 dB at its frequency, -48 an octave below');
+  assert.ok(Math.abs(at(one('highcut48'), 1000) + 3) < 0.1 && at(one('highcut48'), 2000) < -46 && Math.abs(at(one('highcut48'), 200)) < 0.1, 'a 48 dB high cut');
+  assert.ok(at(one('notch', { q: 4 }), 1000) < -60 && Math.abs(at(one('notch', { q: 4 }), 500)) < 0.5, 'a notch: deep at its frequency, narrow');
+  assert.ok(at(one('lowcut12', { q: 4 }), 1000) > 10, 'Q on a cut: a resonant corner');
+  // Adaptive Q narrows a boost; Scale multiplies the gains (and turns them over below 0), never the cuts
+  const wide = one('peak', { gain: 12, q: 1 }), narrow = Object.assign({}, wide, { adaptive: true });
+  assert.ok(at(narrow, 2000) < at(wide, 2000) - 1 && Math.abs(at(narrow, 1000) - 12) < 0.01, 'Adaptive Q: the same peak, narrower');
+  assert.ok(Math.abs(at(Object.assign(one('peak', { gain: 6 }), { scale: 2 }), 1000) - 12) < 0.01 && Math.abs(at(Object.assign(one('peak', { gain: 6 }), { scale: -1 }), 1000) + 6) < 0.01, 'Scale');
+  assert.ok(Math.abs(at(Object.assign(one('lowcut12'), { scale: 0 }), 1000) + 3) < 0.1, 'Scale leaves the cuts alone');
+  // in a sound: off changes nothing; on, the sound changes; .before is the sound without it; recipes are clamped; the UNO profile ignores it
+  const p = S.defaultsFor('snare').params, plain = S.render('snare', p, 3);
+  assert.deepStrictEqual(S.render('snare', p, 3, { eq: d }), plain, 'the EQ off: the same sound');
+  const on = Object.assign(S.eqDefaults(), { on: true }); on.bands[4].gain = 12; on.bands[4].freq = 4000;
+  const shaped = S.render('snare', p, 3, { eq: on }, { before: true });
+  assert.notDeepStrictEqual(Array.from(shaped), Array.from(plain), 'on: another sound'); assert.deepStrictEqual(shaped.before, plain, '.before: the sound before the EQ');
+  assert.ok(Math.abs(shaped[shaped.length - 1]) < 1e-3 && Math.max(...shaped.map(Math.abs)) <= 0.8915, 'ends on zero, at the same peak');
+  const t = S.takeEq({ on: true, scale: 9, bands: [{ type: 'nope', freq: 1e6, gain: -99, q: 0 }] });
+  assert.ok(t.on && t.scale === 2 && t.bands[0].type === 'lowcut12' && t.bands[0].freq === 20000 && t.bands[0].gain === -15 && t.bands[0].q === 0.1 && t.bands.length === 8, 'a recipe is taken into range');
+  const U = H.create(32000, { profile: 'uno' });
+  assert.deepStrictEqual(U.render('snare', U.defaultsFor('snare').params, 3, { eq: on }), U.render('snare', U.defaultsFor('snare').params, 3), 'the UNO profile has no EQ');
+});

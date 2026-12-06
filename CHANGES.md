@@ -2,6 +2,12 @@
 
 The version is in the title bar. Each release moves it on by 0.1.
 
+## 0.3
+Released Dec 6, 2026
+
+### An EQ
+An eight-band EQ at the very end of the chain, after the effects. It starts off: its switch is next to Play on change. Switched on, its curve and a dot for each band sit over the spectrum, which shows the sound before the EQ, with the result as a faint line over it. Drag a dot sideways for its frequency and up or down for its gain (on the cuts and the notch, its Q); Alt and drag, or the wheel over a dot, sets its Q; a double-click turns a band on or off. Under the spectrum, each band has its own shape (low and high cuts at 12 or 48 dB per octave, low and high shelves, peak, notch) and on/off button, and the selected band has Freq, Gain and Q knobs. Adaptive Q makes a band narrower as its boost or cut grows; Scale sets every shelf's and peak's gain at once (100 % as set, 0 flat, below 0 turned over). Four bands start on and flat: a low cut at 30 Hz, peaks at 250 Hz and 2.5 kHz, a high shelf at 10 kHz. The sound is still brought to -1 dB at its peak after it, and recipes keep the EQ. Reset EQ, next to its switch, brings back the starting bands.
+
 ## 0.2
 Released Dec 2, 2026
 

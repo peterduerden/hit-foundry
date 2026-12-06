@@ -60,7 +60,7 @@ button.icon { width: 34px; padding: 4px 0; font-size: 17px; line-height: 1; }
 .view-head h2 { flex: none; }
 .view-head p { margin: 0; flex: 1 1 320px; }
 canvas.wave { display: block; width: 100%; height: 230px; background: var(--view); border-radius: 8px; margin: 10px 0 6px; }
-canvas.spectrum { display: block; width: 100%; height: 120px; background: var(--view); border-radius: 8px; margin: 0 0 8px; }
+canvas.spectrum { display: block; width: 100%; height: 170px; background: var(--view); border-radius: 8px; margin: 0 0 8px; }
 #info { font-variant-numeric: tabular-nums; }
 .transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .transport .spacer { flex: 1; }
@@ -147,3 +147,29 @@ dialog.help[open] { display: flex; }
 .help-body .changes h5 { margin: 10px 0 2px; font-size: 13px; }
 .help-body .changes p { margin: 0 0 6px; }
 @media (max-width: 640px) { .help-body dl { grid-template-columns: 1fr; } .help-body dt { margin-top: 6px; } }
+
+/* the EQ: under the spectrum, which grows taller while it is on (its curve and dots drawn over it) */
+canvas.spectrum.eq-on { height: 200px; touch-action: none; }
+canvas.wave.eq-on { height: 96px; }
+.eq { margin: 0 0 8px; }
+.eq-toggle { display: inline-flex; align-items: center; gap: 8px; margin-left: 10px; }
+.eq-reset { padding: 2px 8px; font-size: 11px; margin-left: 2px; }
+.eq-toggle .pedal-name { font-weight: 700; letter-spacing: .06em; }
+.eq-toggle .led { width: 9px; height: 9px; border-radius: 50%; background: var(--panel2); border: 1px solid var(--line); }
+.eq-toggle.on .led { background: #38bdf8; border-color: #38bdf8; box-shadow: 0 0 6px #38bdf8; }
+.eq-body { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 8px 12px; border: 2px solid #38bdf8; border-radius: var(--radius); }
+.eq-bands { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; flex: 1 1 600px; min-width: 0; }
+.eq-band { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 4px 6px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.eq-band.sel { border-color: #38bdf8; box-shadow: inset 0 0 0 1px #38bdf8; }
+.eq-band select { grid-column: 1 / -1; width: 100%; min-width: 0; font-size: 11px; padding: 3px 2px; appearance: none; -webkit-appearance: none; background-image: none; text-align: center; text-align-last: center; cursor: pointer; }
+.eq-num { width: 24px; height: 22px; padding: 0; font-size: 12px; font-weight: 700; }
+.eq-band.on .eq-num { background: #38bdf8; border-color: #38bdf8; color: #0b1a22; }
+.eq-icon svg { width: 34px; height: 18px; display: block; }
+.eq-icon path { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.eq-band.on .eq-icon path { stroke: #38bdf8; }
+.eq-knobs, .eq-global { display: flex; align-items: center; gap: 8px; }
+.eq-knobs .dial, .eq-global .dial { width: 76px; }
+.eq-knobs .eq-label { writing-mode: vertical-rl; transform: rotate(180deg); }
+.eq-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.eq-adaptive { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.fx-ctl.disabled { opacity: .35; pointer-events: none; }

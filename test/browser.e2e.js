@@ -129,10 +129,32 @@ async function main() {
       return { locks, shapes: seen.size, same }; })()`);
     check(env.locks === 3 && env.shapes > 3 && env.same, 'Roll shapes the Envelope, and its locks keep it: ' + JSON.stringify(env));
 
+    // the EQ: off at the start (its controls hidden); on: eight bands, four of them on; a band's knobs and shape; kept in the recipe
+    const eq = await evaluate(`(() => { const sw = document.getElementById('eqSwitch'), r = {};
+      r.off = sw.getAttribute('aria-checked') === 'false' && document.getElementById('eq').hidden;
+      const h0 = document.getElementById('spectrum').clientHeight; sw.click();
+      const sw2 = document.getElementById('eqSwitch');
+      r.on = sw2.getAttribute('aria-checked') === 'true' && !document.getElementById('eq').hidden && document.getElementById('spectrum').clientHeight > h0;
+      r.bands = document.querySelectorAll('#eqBands .eq-band').length; r.bandsOn = document.querySelectorAll('#eqBands .eq-band.on').length;
+      document.querySelectorAll('#eqBands .eq-band')[2].click();
+      const g = document.getElementById('eq-gain'), v0 = g.value;
+      g.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+      r.gain = g.value !== v0 && /Band 3/.test(document.getElementById('eqKnobs').textContent);
+      const sel = document.querySelectorAll('#eqBands select')[2]; sel.value = 'notch'; sel.dispatchEvent(new Event('change'));
+      r.notch = document.getElementById('eq-gain').disabled; sel.value = 'peak'; sel.dispatchEvent(new Event('change'));
+      r.scale = !!document.getElementById('eq-scale') && !!document.getElementById('eqAdaptive');
+      return r; })()`);
+    check(eq.off && eq.on && eq.bands === 8 && eq.bandsOn === 4 && eq.gain && eq.notch && eq.scale, 'EQ: off at the start, on shows 8 bands (4 on), a band\u2019s knobs and shape work: ' + JSON.stringify(eq));
+
+    const rs = await evaluate(`(() => { const b = document.querySelectorAll('#eqBands .eq-num'); b[1].click(); b[3].click();
+      const busy = document.querySelectorAll('#eqBands .eq-band.on').length; document.getElementById('eqReset').click();
+      return { busy, on: document.querySelectorAll('#eqBands .eq-band.on').length, eq: document.getElementById('eqSwitch').getAttribute('aria-checked') }; })()`);
+    check(rs.busy === 6 && rs.on === 4 && rs.eq === 'true', 'Reset EQ brings back the four starting bands and leaves the EQ on: ' + JSON.stringify(rs));
+
     // recipe: save, change everything, open it again: the same sound
     await evaluate(`document.getElementById('btnSave').click()`); await sleep(200);
     const recipeText = (await grab(n++)).toString('utf8'), recipe = JSON.parse(recipeText);
-    check(recipe.app === 'Hit Foundry' && recipe.engine === 'voice' && recipe.rate === 96000 && recipe.bits === 32 && recipe.locks.length === 1, 'Save recipe: ' + recipeText.slice(0, 120).replace(/\s+/g, ' '));
+    check(recipe.eq && recipe.eq.on === true && recipe.eq.bands.length === 8 && recipe.app === 'Hit Foundry' && recipe.engine === 'voice' && recipe.rate === 96000 && recipe.bits === 32 && recipe.locks.length === 1, 'Save recipe: ' + recipeText.slice(0, 120).replace(/\s+/g, ' '));
     const sound = await evaluate(`document.getElementById('info').textContent`);
     await setSel('#start', 'cymbal'); await setSel('#optRate', 44100);
     const file = path.join(os.tmpdir(), 'hitfoundry-e2e.recipe.json'); fs.writeFileSync(file, recipeText);
@@ -140,6 +162,7 @@ async function main() {
     await send('DOM.setFileInputFiles', { nodeId: (await send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#fileOpen' })).nodeId, files: [file] });
     await evaluate(`document.getElementById('fileOpen').dispatchEvent(new Event('change'))`); await sleep(500);
     check(await evaluate(`document.getElementById('info').textContent`) === sound && await $v('#optRate') === '96000' && await evaluate(`document.querySelector('#engineList .on').dataset.engine`) === 'voice', 'Open recipe makes the same sound again');
+    check(await evaluate(`document.getElementById('eqSwitch').getAttribute('aria-checked')`) === 'true', 'Open recipe brings the EQ back on');
 
     // kept between visits
     await send('Page.reload'); await sleep(1500); await evaluate(hooks);
@@ -153,7 +176,7 @@ async function main() {
     const help = await evaluate(`({ open: document.getElementById('helpDialog').open, gens: document.querySelectorAll('#helpEngines dt').length, fx: document.querySelectorAll('#helpFx dt').length, rel: document.querySelectorAll('#changesBody h4.release').length, links: [...document.querySelectorAll('.help-toc a')].every(a => document.getElementById(a.dataset.target)) })`);
     await sleep(800);
     const pics = await evaluate(`(() => { const shown = [...document.querySelectorAll('#helpDialog img[data-src]')].filter(i => i.offsetParent !== null); return { shown: shown.length, loaded: shown.filter(i => i.complete && i.naturalWidth > 0).length, other: [...document.querySelectorAll('#helpDialog img[data-src]')].filter(i => i.offsetParent === null && i.getAttribute('src')).length }; })()`);
-    check(pics.shown === 4 && pics.loaded === 4 && pics.other === 0, 'Help: the 4 pictures of the theme shown load, the others not: ' + JSON.stringify(pics));
+    check(pics.shown === 5 && pics.loaded === 5 && pics.other === 0, 'Help: the 5 pictures of the theme shown load, the others not: ' + JSON.stringify(pics));
     check(help.open && help.gens === 19 && help.fx === 4 && help.rel >= 1 && help.links, 'Help: the 19 generators, 4 effect groups, the change history, every contents link has its section ' + JSON.stringify(help));
     await evaluate(`document.getElementById('helpClose').click()`);
     await evaluate(`document.getElementById('btnTheme').click()`);

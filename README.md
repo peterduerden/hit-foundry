@@ -21,8 +21,10 @@ It is for making **new** sounds: kicks, snares, hats and cymbals, but also bells
   crash). Each one picks a generator and settings that suit the sound, and any generator can be used from any starting point.
 - **🎲 Roll** picks new settings in ranges that suit the starting point. Lock (🔒) the settings you like and roll again.
 - **Effects**, in this order: an **Envelope** (Attack up to 100 ms with a curve, Hold up to 300 ms), **Overdrive**, a
-  **Bit crusher** (24 bits down to 1, and the sample rate down to 300 Hz) and a **Small room**. One switch takes them all
-  out and puts them back, to compare.
+  **Bit crusher** (24 bits down to 1, and the sample rate down to 300 Hz) and a **Small room**, as a row of pedals, each
+  with its own switch to take it out and put it back, to compare.
+- **An eight-band EQ** at the very end: its curve and dots over the spectrum (drag them), low and high cuts (12 or
+  48 dB/octave), shelves, peaks and a notch, Adaptive Q and Scale. It starts off; Reset EQ brings back its starting bands.
 - **A big waveform and a spectrum** of the sound as the file will hold it.
 - **Studio-quality files**: WAV at 44.1, 48 or 96 kHz, in 16-bit or 24-bit (dithered) or 32-bit float, up to 10 seconds
   long. Every sound is made at two or three times the rate and filtered down, so it stays clean right up to the top of the band.

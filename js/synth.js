@@ -288,6 +288,85 @@
       P('roomTime', 'Decay', 60, 800, 220, 'ms', { fx: 'room', log: true, about: 'How long the room rings on (this adds to the sound\'s length)' }),
     ];
     const fxDefaults = () => Object.fromEntries(FX.map(p => [p.id, p.def]));
+
+    // ------------------------------------------------------------ the EQ (Hit Foundry only: not in the UNO profile)
+    // Eight bands at the very end, after the room and before the level is set (so its gains change the balance, not the loudness).
+    // Each band: a shape, on or off, Freq, Gain (shelves and peaks only) and Q. Adaptive Q narrows a band as its boost or cut grows
+    // (a steadier level, as classic analog EQs do); Scale multiplies the gains. Second-order sections at the output rate (the RBJ
+    // cookbook); the 48 dB/octave cuts are four of them, an 8th-order Butterworth whose last (most resonant) section takes the Q.
+    const EQ_TYPES = [
+      { id: 'lowcut48', name: 'Low cut 48 dB/oct', gain: false }, { id: 'lowcut12', name: 'Low cut 12 dB/oct', gain: false },
+      { id: 'lowshelf', name: 'Low shelf', gain: true }, { id: 'peak', name: 'Peak', gain: true }, { id: 'notch', name: 'Notch', gain: false },
+      { id: 'highshelf', name: 'High shelf', gain: true }, { id: 'highcut12', name: 'High cut 12 dB/oct', gain: false }, { id: 'highcut48', name: 'High cut 48 dB/oct', gain: false },
+    ];
+    const EQ_LIMITS = { freq: [20, Math.min(20000, 0.45 * RATE)], gain: [-15, 15], q: [0.1, 18], scale: [-1, 2] };
+    // the starting bands: four on (a low cut, two peaks, a high shelf), all flat; the EQ itself off
+    const EQ_START = [['lowcut12', 1, 30, 0.71], ['lowshelf', 0, 100, 0.71], ['peak', 1, 250, 1], ['peak', 0, 700, 1],
+      ['peak', 1, 2500, 1], ['peak', 0, 5000, 1], ['highshelf', 1, 10000, 0.71], ['highcut12', 0, 18000, 0.71]];
+    const eqDefaults = () => ({ on: false, adaptive: true, scale: 1, bands: EQ_START.map(([type, on, freq, q]) => ({ type, on: !!on, freq: Math.min(freq, EQ_LIMITS.freq[1]), gain: 0, q })) });
+    const clampTo = (v, [lo, hi], d) => (isFinite(v) ? Math.min(hi, Math.max(lo, +v)) : d);
+    /** an EQ from a recipe (or anything): every value in range, missing ones at their start */
+    function takeEq(eq) {
+      const d = eqDefaults(); if (!eq || typeof eq !== 'object') return d;
+      const out = { on: !!eq.on, adaptive: eq.adaptive == null ? true : !!eq.adaptive, scale: clampTo(eq.scale, EQ_LIMITS.scale, 1), bands: [] };
+      for (let i = 0; i < d.bands.length; i++) {
+        const b = (Array.isArray(eq.bands) && eq.bands[i]) || {}, s0 = d.bands[i];
+        out.bands.push({ type: EQ_TYPES.some(t => t.id === b.type) ? b.type : s0.type, on: b.on == null ? s0.on : !!b.on,
+          freq: clampTo(b.freq, EQ_LIMITS.freq, s0.freq), gain: clampTo(b.gain, EQ_LIMITS.gain, 0), q: clampTo(b.q, EQ_LIMITS.q, s0.q) });
+      }
+      return out;
+    }
+    const eqTypeHasGain = id => (EQ_TYPES.find(t => t.id === id) || {}).gain;
+    /** is the EQ doing anything: on, with a band on */
+    const eqOn = eq => !!(eq && eq.on && Array.isArray(eq.bands) && eq.bands.some(b => b && b.on));
+    const BUTTER8 = [0.50980, 0.60134, 0.89998, 2.56292]; // the Q of each section of an 8th-order Butterworth
+    /** one band's second-order sections: [[b0, b1, b2, a1, a2], ...] (normalised), at the output rate */
+    function eqSections(band, adaptive, scale) {
+      const f = Math.min(band.freq, EQ_LIMITS.freq[1]), w = TAU * f / RATE, c = Math.cos(w), sn = Math.sin(w);
+      const hasGain = eqTypeHasGain(band.type), g = hasGain ? band.gain * scale : 0;
+      const q = hasGain && adaptive ? band.q * (1 + Math.abs(g) / 12) : band.q; // Adaptive Q: up to 2.25 × at a 15 dB boost or cut
+      const norm = (b0, b1, b2, a0, a1, a2) => [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
+      const lp = Q => { const al = sn / (2 * Q); return norm((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al); };
+      const hp = Q => { const al = sn / (2 * Q); return norm((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al); };
+      const A = Math.pow(10, g / 40), al = sn / (2 * q), sA = 2 * Math.sqrt(A) * al;
+      switch (band.type) {
+        case 'lowcut12': return [hp(q)];
+        case 'highcut12': return [lp(q)];
+        case 'lowcut48': return BUTTER8.map((bq, i) => hp(i === 3 ? bq * q / 0.71 : bq));
+        case 'highcut48': return BUTTER8.map((bq, i) => lp(i === 3 ? bq * q / 0.71 : bq));
+        case 'notch': return [norm(1, -2 * c, 1, 1 + al, -2 * c, 1 - al)];
+        case 'peak': return [norm(1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A)];
+        case 'lowshelf': return [norm(A * ((A + 1) - (A - 1) * c + sA), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) - (A - 1) * c - sA),
+          (A + 1) + (A - 1) * c + sA, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sA)];
+        case 'highshelf': return [norm(A * ((A + 1) + (A - 1) * c + sA), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sA),
+          (A + 1) - (A - 1) * c + sA, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sA)];
+      }
+      return [];
+    }
+    const eqAllSections = eq => eq.bands.filter(b => b.on).flatMap(b => eqSections(b, eq.adaptive, eq.scale));
+    /** the EQ's response in dB at each frequency in hz (what the display draws: the same sections the sound goes through) */
+    function eqResponse(eqIn, hz, band) {
+      const eq = takeEq(eqIn), secs = band == null ? eqAllSections(eq) : eqSections(eq.bands[band], eq.adaptive, eq.scale);
+      return hz.map(f => {
+        const w = TAU * f / RATE, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+        let db = 0;
+        for (const [b0, b1, b2, a1, a2] of secs) {
+          const nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2), dr = 1 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
+          db += 10 * Math.log10((nr * nr + ni * ni) / (dr * dr + di * di) + 1e-30);
+        }
+        return db;
+      });
+    }
+    /** the EQ over a sound at the output rate (in Float64), ending on zero */
+    function applyEq(y, eqIn) {
+      const eq = takeEq(eqIn), x = Float64Array.from(y);
+      for (const [b0, b1, b2, a1, a2] of eqAllSections(eq)) {
+        let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+        for (let i = 0; i < x.length; i++) { const v = x[i], o = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = v; y2 = y1; y1 = o; x[i] = o; }
+      }
+      fadeEnd(x, Math.round(0.003 * RATE));
+      return x;
+    }
     /** is one effect group doing anything (each has its own switch on the page) */
     const fxGroupOn = (fx, g) => !!fx && (g === 'shape' ? (fx.attack || 0) > 0 || (fx.hold || 0) > 0 : g === 'drive' ? (fx.drive || 0) > 0
       : g === 'crush' ? (fx.bits != null && fx.bits < BITS_OFF) || (fx.rate != null && fx.rate < RATE) : g === 'room' ? (fx.room || 0) > 0 : false);
@@ -385,7 +464,8 @@
     const takeParams = (list, given) => { const p = {}; for (const d of list) p[d.id] = clampParam(d, given && given[d.id] != null && isFinite(given[d.id]) ? given[d.id] : d.def); return p; };
     // the last n samples fade out: a cosine over 150 ms where a sound is cut at the limit, or a straight 3 ms so it always ends on zero
     const fadeEnd = (x, n, cosine) => { n = Math.min(x.length, n); for (let i = 0; i < n; i++) x[x.length - n + i] *= cosine ? 0.5 + 0.5 * Math.cos(Math.PI * (i + 1) / n) : 1 - (i + 1) / n; };
-    function render(engineId, params, seed = 1, fxParams) {
+    /** with opts.before, the result also carries .before: the sound as it was before the EQ (at the same peak), for the display */
+    function render(engineId, params, seed = 1, fxParams, opts) {
       const e = engineById(engineId); if (!e) throw new Error('Unknown engine: ' + engineId);
       const p = takeParams(e.params, params), fx = takeParams(FX, fxParams);
       HOLD_N = Math.round(fx.hold / 1000 * FS); HOLD_S = HOLD_N / FS;
@@ -401,9 +481,13 @@
       let y = decimate(x).subarray(0, MAX_FRAMES);
       if (fx.bits < BITS_OFF || fx.rate < RATE) y = crush(y, fx.bits, fx.rate);
       if (fx.room > 0) { y = room(y, fx.room, fx.roomSize, fx.roomTime / 1000); if (y.length >= MAX_FRAMES) fadeEnd(y, Math.round(0.15 * RATE), true); fadeEnd(y, Math.round(0.003 * RATE)); }
-      let peak = 0; for (let i = 0; i < y.length; i++) peak = Math.max(peak, Math.abs(y[i]));
-      if (peak > 0) { const g = 0.891 / peak; for (let i = 0; i < y.length; i++) y[i] *= g; }
-      return Float32Array.from(y);
+      const level = z => { let peak = 0; for (let i = 0; i < z.length; i++) peak = Math.max(peak, Math.abs(z[i])); if (peak > 0) { const g = 0.891 / peak; for (let i = 0; i < z.length; i++) z[i] *= g; } return z; };
+      const eq = !UNO && fxParams && eqOn(fxParams.eq) ? fxParams.eq : null;
+      const before = eq && opts && opts.before ? Float32Array.from(level(Float64Array.from(y))) : null;
+      if (eq) y = applyEq(y, eq);
+      const out = Float32Array.from(level(y));
+      if (opts && opts.before) out.before = before || out;
+      return out;
     }
 
     // ------------------------------------------------------------ the effects
@@ -912,6 +996,6 @@
     }
 
     const GROUPS = ['Drums', 'FM', 'Modelled', 'Modular / FX']; // the chip and the voice are in Modular / FX, to keep the list short
-    return { RATE, OS, FS, UNO, BITS_OFF, MAX_FRAMES, MAX_SECONDS, STARTS, ENGINES, GROUPS, FX, FX_GROUPS, PAD_DEFAULTS, engineById, enginesFor, defaultsFor, shapeFor, rollShape, SHAPE_IDS, fxDefaults, fxOn, fxGroupOn, noteName, roll, render, decimate, newSeed, clampParam };
+    return { RATE, OS, FS, UNO, BITS_OFF, MAX_FRAMES, MAX_SECONDS, EQ_TYPES, EQ_LIMITS, eqDefaults, takeEq, eqOn, eqTypeHasGain, eqResponse, applyEq, STARTS, ENGINES, GROUPS, FX, FX_GROUPS, PAD_DEFAULTS, engineById, enginesFor, defaultsFor, shapeFor, rollShape, SHAPE_IDS, fxDefaults, fxOn, fxGroupOn, noteName, roll, render, decimate, newSeed, clampParam };
   }
 });

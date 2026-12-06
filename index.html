@@ -48,13 +48,15 @@
           <p id="engAbout" class="muted small"></p>
         </div>
         <canvas id="wave" class="wave" aria-label="The waveform"></canvas>
-        <canvas id="spectrum" class="spectrum" aria-label="The spectrum (level by frequency, 20 Hz to the top of the band)"></canvas>
+        <canvas id="spectrum" class="spectrum" aria-label="The spectrum (level by frequency, 20 Hz to the top of the band); with the EQ on, its curve and band dots"></canvas>
+        <div id="eq" class="eq" aria-label="EQ"></div>
         <div id="info" class="small muted" aria-live="polite"></div>
         <div class="transport">
           <button id="btnPlay" title="Play the sound as the file will hold it (Space)">▶ Play <kbd>Space</kbd></button>
           <button id="btnRoll" title="New random settings, and new noise, for every setting not locked with 🔒 (R)">🎲 Roll <kbd>R</kbd></button>
           <button id="btnReset" title="Back to the generator's starting settings (locks are kept)">Reset</button>
           <label class="small" title="Play the sound each time a setting is changed"><input id="optAuto" type="checkbox" checked> Play on change</label>
+          <span id="eqToggle" class="eq-toggle"></span>
           <span class="spacer"></span>
           <label class="small" title="The file name for Download WAV and Save recipe">Name <input id="soundName" type="text" maxlength="80"></label>
         </div>
@@ -108,8 +110,8 @@
       <section id="h-sound">
         <h3>The sound</h3>
         <figure>
-          <img class="help-light" data-src="img/help/sound-light.png" width="1142" height="479" alt="The sound panel: the generator name and what it does, the waveform with a time scale, the spectrum, the length, rate, bit depth, size and seed, then Play, Roll, Reset, Play on change and the Name box">
-          <img class="help-dark" data-src="img/help/sound-dark.png" width="1142" height="479" alt="The sound panel: the generator name and what it does, the waveform with a time scale, the spectrum, the length, rate, bit depth, size and seed, then Play, Roll, Reset, Play on change and the Name box">
+          <img class="help-light" data-src="img/help/sound-light.png" width="1142" height="529" alt="The sound panel: the generator name and what it does, the waveform with a time scale, the spectrum, the length, rate, bit depth, size and seed, then Play, Roll, Reset, Play on change, the EQ switch and Reset EQ, and the Name box">
+          <img class="help-dark" data-src="img/help/sound-dark.png" width="1142" height="529" alt="The sound panel: the generator name and what it does, the waveform with a time scale, the spectrum, the length, rate, bit depth, size and seed, then Play, Roll, Reset, Play on change, the EQ switch and Reset EQ, and the Name box">
         </figure>
         <dl>
           <dt>Rate, Bits</dt><dd>The sample rate (44.1, 48 or 96 kHz) and the WAV file's bit depth (16-bit, 24-bit or 32-bit float). 16 and 24 bits are dithered (a faint noise of one step), so quiet tails fade smoothly. The sound is made again at a new rate; its noise is then a little different, as it is made sample by sample.</dd>
@@ -134,7 +136,7 @@
       </section>
       <section id="h-fx">
         <h3>Effects</h3>
-        <p class="small">After any generator, in this order: Envelope, Overdrive, Bit crusher, Small room.</p>
+        <p class="small">After any generator, in this order: Envelope, Overdrive, Bit crusher, Small room, then the EQ.</p>
         <figure>
           <img class="help-light" data-src="img/help/effects-light.png" width="1142" height="167" alt="The effects: four panels in a row (Envelope with Attack, Curve and Hold, each with a lock; Overdrive; Bit crusher; Small room), each with knobs and its own switch">
           <img class="help-dark" data-src="img/help/effects-dark.png" width="1142" height="167" alt="The effects: four panels in a row (Envelope with Attack, Curve and Hold, each with a lock; Overdrive; Bit crusher; Small room), each with knobs and its own switch">
@@ -145,6 +147,13 @@
           <dt>Envelope</dt><dd>Works with the generator itself. Hold keeps its ringing and noise at full level before they decay (its clicks and strikes stay short), and Attack fades the start in, with a Curve from a fast start to a slow swell. An attack longer than the sound's decay swallows the hit: keep it shorter for a hit with a soft front, or raise the decay or the hold for a swell.</dd>
           <dt>Starting values, 🎲 Roll</dt><dd>The effects start off, except a little Envelope attack on the hats and the voice. Roll leaves them alone, except the Envelope: lock its settings to keep them.</dd>
           <dt>Overdrive</dt><dd>It brings the sound to full level before it saturates, so a lot of drive flattens a soft attack again.</dd>
+        </dl>
+        <figure>
+          <img class="help-light" data-src="img/help/eq-light.png" width="1142" height="529" alt="The sound panel with the EQ on: a shorter waveform, the spectrum with the EQ's curve and eight numbered dots, then the eight bands (each with its number, a shape and its menu), the selected band's Freq, Gain and Q knobs, Adaptive Q and Scale, and the EQ switch with Reset EQ next to Play on change">
+          <img class="help-dark" data-src="img/help/eq-dark.png" width="1142" height="529" alt="The sound panel with the EQ on: a shorter waveform, the spectrum with the EQ's curve and eight numbered dots, then the eight bands (each with its number, a shape and its menu), the selected band's Freq, Gain and Q knobs, Adaptive Q and Scale, and the EQ switch with Reset EQ next to Play on change">
+        </figure>
+        <dl>
+          <dt>EQ</dt><dd>Eight bands at the very end, after the effects; its switch is next to Play on change, and it starts off (its bands are kept while it is off). On, the spectrum grows and shows the sound before the EQ (filled), the result (a faint line), the EQ's curve on a ±15 dB scale and a numbered dot for each band (hollow when the band is off). Drag a dot sideways for its frequency, up or down for its gain (on the cuts and the notch, for its Q); Alt and drag, or the wheel over a dot, sets its Q; double-click a dot to turn its band on or off. Under the spectrum, each band has an on/off button and a shape: low cut and high cut (12 or 48 dB per octave), low shelf, peak, notch, high shelf. Click a band for its Freq, Gain and Q knobs. Adaptive Q makes a band narrower as its boost or cut grows. Scale sets the gain of every shelf and peak at once (100 % as set, 0 % flat, below 0 turned over). The sound is brought to -1 dB at its peak after the EQ, so a boost changes the balance, not the loudness. Roll and Reset leave the EQ alone; <b>Reset EQ</b>, next to its switch, brings back its starting bands (four on, four off, all flat), Adaptive Q on and Scale at 100 %, and leaves the switch as it is.</dd>
         </dl>
         <div id="helpFx"></div>
       </section>

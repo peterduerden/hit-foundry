@@ -8,6 +8,7 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const H = window.HitSynth, W = window.HitWav;
   // the effects' colours: the UNO apps' Clap red (overdrive), Cymbal green (crusher), Kick 2 blue (room)
+  const EQ_COLOUR = '#38bdf8'; // the EQ's curve, dots and knobs
   const EXTRA_COLOUR = '#a78bfa'; // the Extra tweaks (settings 🎲 Roll never changes)
   const FX_COLOURS = { shape: '#e0b43a', drive: '#f0607a', crush: '#4cc38a', room: '#4f8ef7' };
   const STORE = 'hit-foundry-sound';
@@ -24,6 +25,9 @@
   const bringBack = g => { Object.assign(st.fx, fxKept[g]); delete fxKept[g]; };
   const st = { rate: 48000, bits: 24, start: 'kick1', engine: 'kick', params: {}, fx: S.fxDefaults(), seed: S.newSeed(), locks: new Set(), name: '' };
   let out = null; // the sound as the file holds it (Float32Array, -1..1)
+  let before = null; // the sound before the EQ (what the EQ display shows the spectrum of)
+  st.eq = S.eqDefaults(); // the EQ: off, its eight bands kept while it is off
+  let eqSel = 0; // the band whose knobs are shown
 
   const startName = id => (S.STARTS.find(s => s.id === id) || { name: id }).name;
   /** the Envelope the generator and starting point begin with, except locked settings */
@@ -40,7 +44,7 @@
   }
   /** the sound as a recipe: everything that makes it (and the file settings) */
   const recipe = () => ({ app: 'Hit Foundry', recipe: 1, name: st.name, start: st.start, engine: st.engine, params: Object.assign({}, st.params),
-    fx: Object.assign({}, st.fx), seed: st.seed, rate: st.rate, bits: st.bits, locks: [...st.locks] });
+    fx: Object.assign({}, st.fx), eq: S.takeEq(st.eq), seed: st.seed, rate: st.rate, bits: st.bits, locks: [...st.locks] });
   /** take a recipe (or the saved state): unknown generators are refused, unknown settings left out, values kept in range */
   function apply(r, quiet) {
     if (!r || typeof r !== 'object' || !S.engineById(r.engine)) { if (!quiet) alert('This is not a Hit Foundry recipe (no generator it knows).'); return false; }
@@ -51,6 +55,7 @@
     const e = S.engineById(st.engine), d = S.defaultsFor(st.start, st.engine).params;
     st.params = {}; for (const p of e.params) st.params[p.id] = S.clampParam(p, r.params && isFinite(r.params[p.id]) ? +r.params[p.id] : d[p.id]);
     st.fx = S.fxDefaults(); fxKept = {}; for (const p of S.FX) if (r.fx && isFinite(r.fx[p.id])) st.fx[p.id] = S.clampParam(p, +r.fx[p.id]);
+    st.eq = S.takeEq(r.eq); eqSel = Math.max(0, st.eq.bands.findIndex(b => b.on));
     st.seed = Number.isInteger(r.seed) ? r.seed >>> 0 : S.newSeed();
     st.locks = new Set(Array.isArray(r.locks) ? r.locks.filter(id => e.params.some(p => p.id === id) || S.SHAPE_IDS.some(s => 'fx:' + s === id)) : []);
     st.name = typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 80) : defaultName();
@@ -65,6 +70,7 @@
     if (p.off != null && v >= p.off) return 'off';
     if (p.unit === 'Hz') { const t = v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 1 : 2) + ' kHz' : Math.round(v) + ' Hz'; return p.note ? t + ' · ' + S.noteName(v).name : t; }
     if (p.unit === 'ms') return v === 0 ? '0 ms' : v >= 1000 ? (v / 1000).toFixed(2) + ' s' : v < 10 ? v.toFixed(v < 1 ? 2 : 1) + ' ms' : Math.round(v) + ' ms';
+    if (p.unit === '%') return Math.round(v * 100) + ' %';
     if (p.unit === 'curve') return (v < 0.4 ? 'fast ' : v > 0.6 ? 'slow ' : 'even ') + v.toFixed(2);
     if (p.step === 1) return String(Math.round(v)) + (p.unit === 'bits' ? (v >= 24 ? ' (off)' : ' bits') : '');
     return v.toFixed(p.max - p.min <= 2 ? 3 : 2) + (p.unit ? ' ' + p.unit : '');
@@ -99,7 +105,7 @@
    */
   function dialCtl(box, p, values, colour, withLock) {
     const whole = p.labels || p.step === 1, ctl = el('div', 'fx-ctl'), dial = el('div', 'dial'), range = document.createElement('input');
-    range.type = 'range'; range.id = 'fx-' + p.id; range.dataset.param = p.id; range.className = 'dial-input'; range.setAttribute('aria-label', p.name);
+    range.type = 'range'; range.id = (p.idPrefix || 'fx-') + p.id; range.dataset.param = p.id; range.className = 'dial-input'; range.setAttribute('aria-label', p.name);
     if (whole) { range.min = p.min; range.max = p.max; range.step = 1; range.value = values[p.id]; } else { range.min = 0; range.max = 1000; range.step = 1; range.value = sliderPos(p, values[p.id]); }
     const C = 2 * Math.PI * 24, A = C * 0.75;
     dial.innerHTML = '<svg viewBox="0 0 60 60" aria-hidden="true"><circle class="track" cx="30" cy="30" r="24" stroke-dasharray="' + A + ' ' + C + '"/>' +
@@ -115,7 +121,7 @@
       const t = paramText(p, values[p.id]).replace(' (off)', ''), m = p.unit === 'curve' ? /^([a-z]+) (.*)$/.exec(t) : /^(.*\d) (\D+)$/.exec(t);
       val.textContent = m ? (p.unit === 'curve' ? m[2] : m[1]) : t; word.textContent = m ? (p.unit === 'curve' ? m[1] : m[2]) : '';
     };
-    range.oninput = () => { values[p.id] = whole ? +range.value : sliderValue(p, +range.value); draw(); update(); delete fxKept[p.fx]; fxState(); };
+    range.oninput = () => { values[p.id] = whole ? +range.value : sliderValue(p, +range.value); draw(); update(); if (p.fx) { delete fxKept[p.fx]; fxState(); } };
     range.onchange = () => { if ($('optAuto').checked) play(); };
     const set = pos => { pos = Math.min(hi, Math.max(lo, Math.round(pos))); if (pos !== +range.value) { range.value = pos; range.dispatchEvent(new Event('input')); } };
     const stepOf = (fine, big) => whole ? (big ? Math.max(1, Math.round((hi - lo) / 8)) : 1) : big ? 100 : fine ? 2 : 20;
@@ -199,13 +205,75 @@
       $('fxCol-' + g.id).classList.toggle('kept', kept && !(allKept && MASTER_SWITCH)); $('fxCol-' + g.id).classList.toggle('on', gOn);
     }
   };
+  // the shapes, drawn small (0 dB along the middle)
+  const EQ_ICONS = { lowcut48: 'M7 15 L10 5 L26 5', lowcut12: 'M2 15 Q7 5 13 5 L26 5', lowshelf: 'M2 3 L8 3 Q13 3 15 8 L26 8', peak: 'M2 10 L9 10 Q14 0 19 10 L26 10',
+    notch: 'M2 5 L11 5 L14 15 L17 5 L26 5', highshelf: 'M2 8 L13 8 Q15 3 20 3 L26 3', highcut12: 'M2 5 L15 5 Q21 5 26 15', highcut48: 'M2 5 L18 5 L21 15' };
+  const EQ_SHORT = { lowcut48: 'Low cut 48', lowcut12: 'Low cut 12', lowshelf: 'Low shelf', peak: 'Peak', notch: 'Notch', highshelf: 'High shelf', highcut12: 'High cut 12', highcut48: 'High cut 48' };
+  const eqIcon = type => '<svg viewBox="0 0 28 16" aria-hidden="true"><path d="' + EQ_ICONS[type] + '"/></svg>';
+  function eqUi() {
+    const box = $('eq'); box.innerHTML = '';
+    const head = $('eqToggle'); head.innerHTML = ''; head.classList.toggle('on', st.eq.on);
+    const sw = el('button', 'toggle'), name = el('label', 'pedal-name', 'EQ'), led = el('span', 'led');
+    sw.type = 'button'; sw.id = 'eqSwitch'; sw.setAttribute('role', 'switch'); sw.appendChild(el('span', 'knob'));
+    name.htmlFor = sw.id; name.id = 'eqName'; sw.setAttribute('aria-labelledby', name.id);
+    sw.dataset.state = st.eq.on ? 'on' : 'off'; sw.setAttribute('aria-checked', String(st.eq.on));
+    sw.title = st.eq.on ? 'The EQ is on. Switch off to hear the sound without it (its bands are kept)' : 'The EQ is off. Switch on to shape the sound: drag the dots over the spectrum';
+    sw.onclick = () => { st.eq.on = !st.eq.on; eqUi(); update(); if ($('optAuto').checked) play(); };
+    // Reset EQ: the starting bands (four on, four off, all flat), Adaptive Q on, Scale 100 %; the switch stays as it is
+    const reset = el('button', 'eq-reset', 'Reset EQ'); reset.type = 'button'; reset.id = 'eqReset';
+    reset.title = 'Back to the EQ’s starting bands: four on and four off, all flat (the EQ stays on or off as it is)';
+    reset.onclick = () => { const on = st.eq.on; st.eq = S.eqDefaults(); st.eq.on = on; eqSel = 0; eqUi(); update(); if (on && $('optAuto').checked) play(); };
+    head.append(led, name, sw, reset); head.title = 'EQ: eight bands at the very end of the chain. Switch on to see its curve over the spectrum and drag the dots';
+    box.classList.toggle('on', st.eq.on); box.hidden = !st.eq.on;
+    $('spectrum').classList.toggle('eq-on', st.eq.on); $('wave').classList.toggle('eq-on', st.eq.on);
+    $('spectrum').title = st.eq.on ? 'Drag a dot: sideways the frequency, up and down the gain (Alt, or the wheel over it: Q). Double-click a dot: its band on or off' : '';
+    if (!st.eq.on) return;
+    const body = el('div', 'eq-body'), bands = el('div', 'eq-bands'); bands.id = 'eqBands';
+    const knobs = el('div', 'eq-knobs'); knobs.id = 'eqKnobs';
+    const glob = el('div', 'eq-global'), ad = el('button', 'toggle'), adName = el('label', 'eq-label', 'Adaptive Q'), adBox = el('div', 'eq-adaptive');
+    ad.type = 'button'; ad.id = 'eqAdaptive'; ad.setAttribute('role', 'switch'); ad.appendChild(el('span', 'knob')); adName.htmlFor = ad.id;
+    ad.title = 'Adaptive Q: a band gets narrower as its boost or cut grows, for a steadier level (as classic analog EQs do)';
+    const adState = () => { ad.dataset.state = st.eq.adaptive ? 'on' : 'off'; ad.setAttribute('aria-checked', String(st.eq.adaptive)); };
+    ad.onclick = () => { st.eq.adaptive = !st.eq.adaptive; adState(); update(); if ($('optAuto').checked) play(); }; adState();
+    adBox.append(adName, ad);
+    const scale = el('div', 'eq-scale'); scale.id = 'eqScale';
+    glob.append(adBox, scale);
+    body.append(bands, knobs, glob); box.appendChild(body);
+    eqBandsUi(); eqKnobs();
+    dialCtl(scale, { id: 'scale', name: 'Scale', min: S.EQ_LIMITS.scale[0], max: S.EQ_LIMITS.scale[1], def: 1, unit: '%', idPrefix: 'eq-', about: 'Scales the gain of every shelf and peak (100 % = as set, 0 = flat, below 0 turned over); the cuts and the notch stay as they are' }, st.eq, EQ_COLOUR, false);
+  }
+  function eqBandsUi() {
+    const box = $('eqBands'); if (!box) return; box.innerHTML = '';
+    st.eq.bands.forEach((b, i) => {
+      const cell = el('div', 'eq-band' + (i === eqSel ? ' sel' : '') + (b.on ? ' on' : '')), num = el('button', 'eq-num', String(i + 1)), icon = el('span', 'eq-icon'), sel = document.createElement('select');
+      num.type = 'button'; num.setAttribute('aria-pressed', String(b.on)); num.title = 'Band ' + (i + 1) + (b.on ? ' is on: click to turn it off' : ' is off: click to turn it on');
+      num.onclick = e => { e.stopPropagation(); b.on = !b.on; eqSel = i; eqBandsUi(); eqKnobs(); update(); if ($('optAuto').checked) play(); };
+      icon.innerHTML = eqIcon(b.type);
+      for (const t of S.EQ_TYPES) sel.appendChild(new Option(EQ_SHORT[t.id] || t.name, t.id));
+      sel.value = b.type; sel.title = (S.EQ_TYPES.find(t => t.id === b.type) || {}).name || ''; sel.setAttribute('aria-label', 'Band ' + (i + 1) + ' shape');
+      sel.onchange = () => { b.type = sel.value; eqSel = i; eqBandsUi(); eqKnobs(); update(); if ($('optAuto').checked) play(); };
+      cell.onclick = e => { if (e.target === sel) return; eqSel = i; eqBandsUi(); eqKnobs(); drawSpectrum(); };
+      cell.append(num, icon, sel); box.appendChild(cell);
+    });
+  }
+  function eqKnobs() {
+    const box = $('eqKnobs'); if (!box) return; box.innerHTML = '';
+    const b = st.eq.bands[eqSel], L = S.EQ_LIMITS, gain = S.eqTypeHasGain(b.type);
+    box.appendChild(el('div', 'eq-label', 'Band ' + (eqSel + 1)));
+    dialCtl(box, { id: 'freq', name: 'Freq', min: L.freq[0], max: L.freq[1], def: 1000, unit: 'Hz', log: true, idPrefix: 'eq-', about: 'The band\'s frequency' }, b, EQ_COLOUR, false);
+    dialCtl(box, { id: 'gain', name: 'Gain', min: L.gain[0], max: L.gain[1], def: 0, unit: 'dB', idPrefix: 'eq-', about: gain ? 'How much the band boosts or cuts' : 'This shape has no gain: its Q sets how sharp it is' }, b, EQ_COLOUR, false);
+    if (!gain) { const g = box.lastChild; g.classList.add('disabled'); g.querySelector('input').disabled = true; }
+    dialCtl(box, { id: 'q', name: 'Q', min: L.q[0], max: L.q[1], def: 0.71, unit: '', log: true, idPrefix: 'eq-', about: 'How narrow the band is (on a cut, how resonant its corner)' }, b, EQ_COLOUR, false);
+  }
+
   /** the whole page from the state (after a new generator, starting point, rate or recipe) */
   $('fxSwitchBox').hidden = !MASTER_SWITCH;
-  function all() { startList(); engineList(); paramsUi(); fxUi(); $('soundName').value = st.name; update(); }
+  function all() { startList(); engineList(); paramsUi(); fxUi(); eqUi(); $('soundName').value = st.name; update(); }
 
   // ------------------------------------------------------------ making, drawing and playing the sound
   function update() {
-    const raw = S.render(st.engine, st.params, st.seed, st.fx);
+    const raw = S.render(st.engine, st.params, st.seed, Object.assign({}, st.fx, { eq: st.eq }), { before: true });
+    before = raw.before;
     out = W.quantize(raw, st.bits, st.seed);
     const bytes = 44 + out.length * st.bits / 8;
     $('info').textContent = (out.length / st.rate).toFixed(3) + ' s · ' + out.length.toLocaleString('en-GB') + ' samples · ' + st.rate / 1000 + ' kHz · ' +
@@ -270,26 +338,88 @@
     for (let k = 0; k < N / 2; k++) mag[k] /= used;
     return { mag, hz: rate / N };
   }
-  function drawSpectrum() {
-    const c = $('spectrum'); if (!out || !c.clientWidth) return;
-    const { g, w, h, dpr } = canvasFor(c), { mag, hz } = spectrum(out, st.rate);
-    const f0 = 20, f1 = st.rate / 2, X = f => Math.log(f / f0) / Math.log(f1 / f0) * w;
-    let top = 0; for (const v of mag) top = Math.max(top, v);
-    const db = v => 10 * Math.log10(v / top + 1e-12), floor = -96, Y = d => Math.min(h, Math.max(0, -d / -floor * h));
-    g.strokeStyle = css('--grid'); g.fillStyle = css('--muted'); g.font = (10 * dpr) + 'px system-ui'; g.lineWidth = 1;
-    for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 40000]) if (f < f1) { const x = Math.round(X(f)) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.fillText(f >= 1000 ? f / 1000 + 'k' : String(f), x + 3 * dpr, h - 4 * dpr); }
-    for (const d of [-24, -48, -72]) { const y = Math.round(Y(d)) + 0.5; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.fillText(d + ' dB', 3 * dpr, y - 3 * dpr); }
-    // one point per pixel: the loudest bin under it
+  // the spectrum, 20 Hz to the top of the band on a scale of octaves, the loudest bin under each pixel. With the EQ on: the sound
+  // before the EQ (filled), the result (a faint line), the EQ's curve and its band dots, on a ±15 dB scale (the EQ's)
+  const EQ_DB = 15;
+  let eqDots = []; // where the dots are drawn (CSS pixels), for the pointer
+  function spectrumPath(g, src, w, h, X, Y, top) {
+    const { mag, hz } = spectrum(src, st.rate), f0 = 20, f1 = st.rate / 2;
+    let peak = 0; for (const v of mag) peak = Math.max(peak, v);
+    const db = v => 10 * Math.log10(v / (top || peak) + 1e-12);
     g.beginPath(); g.moveTo(0, h);
     for (let x = 0; x < w; x++) {
       const fa = f0 * Math.pow(f1 / f0, x / w), fb = f0 * Math.pow(f1 / f0, (x + 1) / w);
       let v = 0; for (let k = Math.max(1, Math.floor(fa / hz)); k <= Math.max(Math.floor(fa / hz), Math.ceil(fb / hz)) && k < mag.length; k++) v = Math.max(v, mag[k]);
       g.lineTo(x, Y(db(v)));
     }
-    g.lineTo(w, h); g.closePath();
-    g.fillStyle = css('--wave'); g.globalAlpha = 0.35; g.fill(); g.globalAlpha = 1;
-    g.strokeStyle = css('--wave'); g.stroke();
+    g.lineTo(w, h);
+    return peak;
   }
+  function drawSpectrum() {
+    const c = $('spectrum'); if (!out || !c.clientWidth) return;
+    const { g, w, h, dpr } = canvasFor(c), f0 = 20, f1 = st.rate / 2, X = f => Math.log(f / f0) / Math.log(f1 / f0) * w, eqView = st.eq.on;
+    const floor = -96, Y = d => Math.min(h, Math.max(0, -d / -floor * h));
+    g.strokeStyle = css('--grid'); g.fillStyle = css('--muted'); g.font = (10 * dpr) + 'px system-ui'; g.lineWidth = 1;
+    for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 40000]) if (f < f1) { const x = Math.round(X(f)) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.fillText(f >= 1000 ? f / 1000 + 'k' : String(f), x + 3 * dpr, h - 4 * dpr); }
+    const E = d => h / 2 - d / EQ_DB * h / 2 * 0.86; // the EQ's scale: ±15 dB, a little room at the top and bottom
+    if (eqView) for (const d of [12, 6, 0, -6, -12]) { const y = Math.round(E(d)) + 0.5; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.fillText((d > 0 ? '+' : '') + d + ' dB', 3 * dpr, y - 3 * dpr); }
+    else for (const d of [-24, -48, -72]) { const y = Math.round(Y(d)) + 0.5; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.fillText(d + ' dB', 3 * dpr, y - 3 * dpr); }
+    const src = eqView && before ? before : out;
+    const top = spectrumPath(g, src, w, h, X, Y); g.closePath();
+    g.fillStyle = css('--wave'); g.globalAlpha = eqView ? 0.22 : 0.35; g.fill(); g.globalAlpha = eqView ? 0.5 : 1;
+    g.strokeStyle = css('--wave'); g.stroke(); g.globalAlpha = 1;
+    eqDots = [];
+    if (!eqView) return;
+    // the result, faint (on the same level scale as the sound before, so a cut shows as a dip)
+    if (before && before !== out) { spectrumPath(g, out, w, h, X, Y, top); g.strokeStyle = EQ_COLOUR; g.globalAlpha = 0.45; g.lineWidth = Math.max(1, dpr); g.stroke(); g.globalAlpha = 1; }
+    // the curve: the bands that are on, as the sound goes through them
+    const fs = Array.from({ length: w }, (_, x) => f0 * Math.pow(f1 / f0, x / w)), resp = S.eqResponse(st.eq, fs);
+    g.beginPath(); resp.forEach((d, x) => { const y = E(Math.max(-EQ_DB * 1.1, Math.min(EQ_DB * 1.1, d))); x ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.strokeStyle = EQ_COLOUR; g.lineWidth = 2.5 * dpr; g.lineJoin = 'round'; g.stroke(); g.lineWidth = 1;
+    // the dots: a band with a gain at its gain, the others on their own curve at their frequency
+    st.eq.bands.forEach((b, i) => {
+      const own = S.eqTypeHasGain(b.type) ? b.gain * st.eq.scale : S.eqResponse(Object.assign({}, st.eq, { bands: st.eq.bands.map((q, j) => Object.assign({}, q, { on: j === i })) }), [b.freq])[0];
+      const x = X(b.freq), y = E(Math.max(-EQ_DB, Math.min(EQ_DB, own))), r = 8 * dpr;
+      g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI);
+      g.fillStyle = b.on ? EQ_COLOUR : css('--panel'); g.fill();
+      g.strokeStyle = i === eqSel ? css('--text') : EQ_COLOUR; g.lineWidth = (i === eqSel ? 2 : 1.5) * dpr; g.stroke(); g.lineWidth = 1;
+      g.fillStyle = b.on ? '#0b1a22' : EQ_COLOUR; g.font = '600 ' + (10 * dpr) + 'px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(String(i + 1), x, y + 0.5 * dpr); g.textAlign = 'start'; g.textBaseline = 'alphabetic';
+      eqDots.push({ i, x: x / dpr, y: y / dpr });
+    });
+  }
+  // dragging a dot: sideways the frequency, up and down the gain (the Q on the cuts and the notch, or with Alt); the wheel over a dot
+  // sets its Q; a double-click turns its band on or off. The sound is made again at most once a frame.
+  (function eqPointer() {
+    const c = $('spectrum'), f0 = 20;
+    const near = e => { const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = null, dist = 14;
+      for (const d of eqDots) { const k = Math.hypot(d.x - x, d.y - y); if (k < dist) { dist = k; best = d; } } return best; };
+    let drag = null, pending = false;
+    const redraw = () => { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; update(); eqKnobs(); }); };
+    c.addEventListener('pointerdown', e => {
+      if (!st.eq.on) return; const d = near(e); if (!d) return;
+      const b = st.eq.bands[d.i]; eqSel = d.i; eqBandsUi(); eqKnobs(); drawSpectrum();
+      c.setPointerCapture(e.pointerId); e.preventDefault();
+      drag = { i: d.i, x: e.clientX, y: e.clientY, f: b.freq, g: b.gain, q: b.q, moved: false };
+    });
+    c.addEventListener('pointermove', e => {
+      if (!drag) { c.style.cursor = st.eq.on && near(e) ? 'grab' : ''; return; }
+      const b = st.eq.bands[drag.i], wCss = c.clientWidth, hCss = c.clientHeight, L = S.EQ_LIMITS, dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.moved = true; c.style.cursor = 'grabbing';
+      b.freq = Math.min(L.freq[1], Math.max(L.freq[0], drag.f * Math.pow(st.rate / 2 / f0, dx / wCss)));
+      if (S.eqTypeHasGain(b.type) && !e.altKey) b.gain = Math.round(Math.min(L.gain[1], Math.max(L.gain[0], drag.g - dy / (hCss / 2 * 0.86) * EQ_DB)) * 10) / 10;
+      else b.q = Math.min(L.q[1], Math.max(L.q[0], drag.q * Math.pow(2, -dy / 40)));
+      redraw();
+    });
+    const end = () => { if (drag && drag.moved && $('optAuto').checked) play(); drag = null; c.style.cursor = ''; };
+    c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
+    c.addEventListener('wheel', e => {
+      if (!st.eq.on) return; const d = near(e); if (!d) return; e.preventDefault();
+      const b = st.eq.bands[d.i], L = S.EQ_LIMITS; eqSel = d.i;
+      b.q = Math.min(L.q[1], Math.max(L.q[0], b.q * Math.pow(2, (e.deltaY < 0 ? 1 : -1) / 8))); eqBandsUi(); redraw();
+    }, { passive: false });
+    c.addEventListener('dblclick', e => { if (!st.eq.on) return; const d = near(e); if (!d) return; st.eq.bands[d.i].on = !st.eq.bands[d.i].on; eqSel = d.i; eqBandsUi(); update(); if ($('optAuto').checked) play(); });
+  })();
   let ctx = null, playing = null;
   function play() {
     if (!out) return;
@@ -329,7 +459,8 @@
       if (f.rate >= was) f.rate = st.rate; // the crusher off stays off
       f.rate = S.clampParam(S.FX.find(p => p.id === 'rate'), f.rate);
     }
-    fxUi(); update();
+    st.eq = S.takeEq(st.eq);
+    fxUi(); eqUi(); update();
   };
   $('optBits').onchange = () => { st.bits = +$('optBits').value; update(); };
   $('soundName').oninput = () => { st.name = $('soundName').value; save(); };

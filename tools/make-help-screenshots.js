@@ -19,6 +19,10 @@ const DEMO = {
   app: 'Hit Foundry', recipe: 1, name: 'Bright open hat', start: 'ohh', engine: 'hat',
   params: { decay: 520, tone: 8000, res: 3, kind: 1, darken: 0.45, air: 0.3 },
   fx: { attack: 3, curve: 0.4, hold: 0, room: 0.15 }, seed: 20261130, rate: 48000, bits: 24, locks: ['tone'],
+  // the EQ: off for the other pictures, switched on for its own
+  eq: { on: false, adaptive: true, scale: 1, bands: [{ type: 'lowcut12', on: true, freq: 180, q: 0.71 }, { type: 'lowshelf', on: false, freq: 100, gain: 0, q: 0.71 },
+    { type: 'peak', on: true, freq: 900, gain: -6, q: 1.5 }, { type: 'peak', on: false, freq: 700, gain: 0, q: 1 }, { type: 'peak', on: true, freq: 3500, gain: 5, q: 1 },
+    { type: 'notch', on: true, freq: 6000, q: 4 }, { type: 'highshelf', on: true, freq: 10000, gain: -4, q: 0.71 }, { type: 'highcut48', on: false, freq: 16000, q: 0.71 }] },
 };
 
 // Writes width/height (PNG pixels / SCALE) on the <img> tags so the Help layout does not jump as images load.
@@ -79,6 +83,9 @@ async function main() {
       await save('sound', 'section.view');
       await save('settings', 'section[aria-labelledby="paramsTitle"]');
       await save('effects', 'section[aria-labelledby="fxTitle"]');
+      await evaluate(`document.getElementById('eqSwitch').click()`); await sleep(400);
+      await save('eq', 'section.view');
+      await evaluate(`document.getElementById('eqSwitch').click()`); await sleep(300);
       await evaluate(`scrollTo(0, 0)`);
     }
     updateImageSizes();
